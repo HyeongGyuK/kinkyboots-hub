@@ -19,12 +19,21 @@ const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','t
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
-let db = null, items = [], authed = false;
+let items = [], authed = false, pw = '';
+const API = C.scriptUrl || '';
+try { pw = sessionStorage.getItem('hub-pw') || ''; } catch (e) {}
+async function api(body) {
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pw }) });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
 
 // ---- 날짜 ----
 const DOW = '일월화수목금토';
 const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
-const pd = s => { if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return null; const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const pd = s => { const m = String(s || '').match(/^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})/); return m ? new Date(+m[1], m[2]-1, +m[3]) : null; };
+const iso = s => { const d = pd(s); return d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` : s; };
 const fmt = s => { const d = pd(s); return d ? `${d.getMonth()+1}.${d.getDate()}(${DOW[d.getDay()]})` : '--.--'; };
 const dday = s => { const d = pd(s); if (!d) return 'D-?'; const n = Math.round((d - today()) / 864e5); return n > 0 ? 'D-'+n : n === 0 ? 'D-DAY' : 'D+'+(-n); };
 const time = d => [d.start, d.end].filter(Boolean).join('~');
@@ -32,19 +41,26 @@ const time = d => [d.start, d.end].filter(Boolean).join('~');
 // ---- 데이터 ----
 const of = sec => items.filter(i => i.section === sec);
 const one = sec => of(sec)[0];
-const sorted = sec => { const s = S[sec]; const k = s.sort; return of(sec).slice().sort((a,b) => String(a.data[k] ?? '').localeCompare(String(b.data[k] ?? ''), 'ko', {numeric:true}) * (s.desc ? -1 : 1)); };
+const sorted = sec => { const s = S[sec], k = s.sort, v = x => String((k === 'date' ? iso(x.data[k]) : x.data[k]) ?? ''); return of(sec).slice().sort((a,b) => v(a).localeCompare(v(b), 'ko', {numeric:true}) * (s.desc ? -1 : 1)); };
 const upcoming = () => sorted('schedule').filter(x => { const d = pd(x.data.date); return d && d >= today(); });
 
 function notice(msg) { const n = $('#notice'); n.textContent = msg || ''; n.classList.toggle('hidden', !msg); }
 
+let loading = false;
 async function load() {
-  if (!db) return render();
-  const { data, error } = await db.from('items').select('*').order('created_at');
-  if (error) notice('데이터를 불러오지 못했어요: ' + error.message);
-  else { items = data || []; if (!$('#notice').textContent.startsWith('config')) notice(''); }
+  if (!API || loading) return render();
+  loading = true;
+  try {
+    const r = await fetch(API + '?pw=' + encodeURIComponent(pw));
+    const j = await r.json();
+    items = j.items || [];
+    if (pw && !j.authed) { pw = ''; try { sessionStorage.removeItem('hub-pw'); } catch (e) {} }
+    authed = !!j.authed;
+    notice('');
+  } catch (e) { notice('데이터를 불러오지 못했어요. 잠시 후 새로고침해 주세요.'); }
+  loading = false;
   render();
 }
-let t; const reload = () => { clearTimeout(t); t = setTimeout(load, 250); };
 
 // ---- 홈 ----
 function renderHome() {
@@ -107,7 +123,7 @@ function table(sec, list) {
 
 function body(sec, list) {
   if (sec !== 'schedule') return S[sec].table ? table(sec, list) : RENDER[sec](list);
-  const t0 = today(), up = list.filter(x => !pd(x.data.date) || pd(x.data.date) >= t0), past = list.filter(x => pd(x.data.date) < t0).reverse();
+  const t0 = today(), up = list.filter(x => !pd(x.data.date) || pd(x.data.date) >= t0), past = list.filter(x => { const d = pd(x.data.date); return d && d < t0; }).reverse();
   return (up.length ? RENDER.schedule(up) : '<div class="empty">남은 일정이 없어요.</div>') +
     (past.length ? `<details class="past-box"><summary>지난 일정 ${past.length}개</summary>${RENDER.schedule(past)}</details>` : '');
 }
@@ -117,7 +133,7 @@ function renderPage(sec) {
   const priv = sec === 'info' && authed && one('private') ? `<div class="notice" style="background:#fff">🔒 ${esc(one('private').data.door ? '연습실 비밀번호: ' + one('private').data.door : '')}${one('private').data.memo ? '\n' + esc(one('private').data.memo) : ''}</div>` : '';
   $('#page').innerHTML = `
     <div class="page-hd"><h1>${esc(s.label)}<small>${list.length}개</small></h1>${s.drive ? folderBtn() : ''}${extra}
-      ${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
+      ${authed && safeUrl(C.sheetUrl) ? `<a class="pbtn l" href="${esc(C.sheetUrl)}" target="_blank" rel="noopener">📊 시트에서 편집</a>` : ''}${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
     ${priv}
     <div class="list">${list.length ? body(sec, list) : '<div class="empty">아직 내용이 없어요.</div>'}</div>`;
 }
@@ -152,28 +168,31 @@ function openDialog(html, onSubmit) {
 const buttons = ok => `<div class="dlg-acts"><button class="mini" value="cancel" formnovalidate>취소</button><button class="pbtn" value="ok">${ok}</button></div>`;
 
 function loginDialog() {
-  if (!db) return notice('config.js에 Supabase 정보를 먼저 넣어주세요.');
+  if (!API) return notice('config.js에 구글 시트 연결 주소(scriptUrl)를 먼저 넣어주세요.');
   openDialog(`<h2>편집 잠금 해제</h2><label>팀 비밀번호<input type="password" name="pw" required autocomplete="current-password"></label>${buttons('해제')}`,
-    async fd => { const { error } = await db.auth.signInWithPassword({ email: C.teamEmail, password: fd.get('pw') }); if (error) throw new Error('비밀번호가 맞지 않아요.'); });
+    async fd => {
+      const prev = pw; pw = fd.get('pw');
+      try { await api({ action: 'login' }); } catch (e) { pw = prev; throw e; }
+      try { sessionStorage.setItem('hub-pw', pw); } catch (e) {}
+      await load();
+    });
 }
 
 function editDialog(sec, item, def) {
   const s = def || S[sec], d = item?.data || {};
   const fields = s.fields.map(([k, l, type]) => type === 'textarea'
     ? `<label>${esc(l)}<textarea name="${k}">${esc(d[k])}</textarea></label>`
-    : `<label>${esc(l)}<input type="${type}" name="${k}" value="${esc(d[k])}"></label>`).join('');
+    : `<label>${esc(l)}<input type="${type}" name="${k}" value="${esc(type === 'date' ? iso(d[k]) : d[k])}"></label>`).join('');
   openDialog(`<h2>${esc(s.label)} ${item ? '편집' : '추가'}</h2>${fields}${s.drive ? '<p class="blank" style="font-size:12px;margin:0">파일은 팀 공용 드라이브에 올린 뒤 “링크 복사”한 주소를 붙여넣어 주세요.</p>' : ''}${buttons('저장')}`, async fd => {
     const data = {}; s.fields.forEach(([k]) => { const v = (fd.get(k) || '').trim(); if (v) data[k] = v; });
-    const row = { section: sec, data, updated_at: new Date().toISOString() };
-    const q = item ? db.from('items').update(row).eq('id', item.id) : db.from('items').insert(row);
-    const { error } = await q; if (error) throw new Error('저장 실패: ' + error.message);
+    await api({ action: 'save', section: sec, id: item?.id, data });
     await load();
   });
 }
 
 function deleteDialog(item) {
   openDialog(`<h2>삭제할까요?</h2><p>“${esc(item.data.title || item.data.name || item.data.label || item.data.role || '이 항목')}” 항목이 지워져요. 되돌릴 수 없어요. (드라이브의 파일은 그대로 남아요.)</p>${buttons('삭제')}`, async () => {
-    const { error } = await db.from('items').delete().eq('id', item.id); if (error) throw new Error(error.message);
+    await api({ action: 'delete', section: item.section, id: item.id });
     await load();
   });
 }
@@ -183,7 +202,11 @@ $('#tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" data-id="${id}"
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.id === 'home') { history.pushState(null, '', location.pathname); render(); } else location.hash = b.dataset.id; });
 window.addEventListener('hashchange', render);
 window.addEventListener('popstate', render);
-$('#lockBtn').addEventListener('click', async () => { if (authed) { await db.auth.signOut(); } else loginDialog(); });
+$('#lockBtn').addEventListener('click', () => {
+  if (!authed) return loginDialog();
+  pw = ''; authed = false; try { sessionStorage.removeItem('hub-pw'); } catch (e) {}
+  items = items.filter(i => i.section !== 'private'); render();
+});
 $('#doorBtn').addEventListener('click', () => {
   if (!authed) return loginDialog();
   const p = one('private')?.data || {};
@@ -202,13 +225,13 @@ $('#troupe').textContent = C.troupe || '';
 $('#logo').textContent = C.logo || 'IF';
 document.title = `${C.show || ''} — ${C.troupe || ''} 공유 허브`;
 
-if (C.supabaseUrl && C.supabaseAnonKey && window.supabase) {
-  db = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey);
-  db.auth.onAuthStateChange((_e, session) => { const was = authed; authed = !!session; if (was !== authed) load(); else render(); });
-  db.channel('items').on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, reload).subscribe();
+if (API) {
   load();
+  // 다른 사람이 고친 내용 반영: 1분마다, 그리고 탭으로 돌아올 때
+  setInterval(() => { if (!document.hidden && !dlg.open) load(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !dlg.open) load(); });
 } else {
-  notice('config.js에 Supabase 주소와 키를 넣으면 저장·편집 기능이 켜져요. (README 참고)');
+  notice('config.js에 구글 시트 연결 주소(scriptUrl)를 넣으면 내용이 보여요. (README 참고)');
   render();
 }
 })();

@@ -84,8 +84,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .row .main{flex:1 1 220px}.row .main b{display:block}.row .main small{color:var(--mute);font-size:12.5px;white-space:pre-wrap}
 .row .cal{width:52px;padding:4px 0}.row .cal strong{font-size:20px}
 .row audio{width:100%;max-width:340px;height:36px}
-.acts2{display:flex;gap:6px}
-.mini{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;font-size:12px}
+.acts2{display:flex;gap:6px;flex:none}
+.file{white-space:nowrap}
+.mini{white-space:nowrap;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;font-size:12px}
 .mini.del{color:var(--red)}
 .links{display:inline-flex;flex-wrap:wrap;gap:6px;margin-right:6px}button.file{cursor:pointer;font:inherit;font-size:12.5px;color:var(--ink)}
 .pv{margin-top:10px;width:100%}.pv iframe{width:100%;max-width:640px;aspect-ratio:16/10;border:0;border-radius:10px;background:#000}
@@ -148,7 +149,6 @@ textarea{min-height:80px;resize:vertical}
 
 <dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

@@ -1,13 +1,12 @@
-// 사이트 설정 — Supabase 프로젝트를 만든 뒤 아래 두 값을 채워주세요.
+// 사이트 설정 — README의 순서대로 구글 시트를 만든 뒤 아래 값을 채워주세요.
 window.HUB_CONFIG = {
-  // Supabase → Project Settings → API → Project URL
-  supabaseUrl: "",
-  // Supabase → Project Settings → API → anon public 키 (공개해도 되는 키예요)
-  supabaseAnonKey: "",
-  // Supabase → Authentication → Users 에서 만든 팀 공용 계정 이메일
-  teamEmail: "",
+  // Apps Script → 배포 → 웹 앱 URL (https://script.google.com/macros/s/..../exec)
+  scriptUrl: "",
+  // 팀원이 직접 고칠 구글 시트 주소 (잠금 해제하면 "시트에서 편집" 버튼으로 보여요)
+  sheetUrl: "",
 
   troupe: "IF Musical",
   show: "KINKY BOOTS",
   logo: "IF"
 };
+// 팀 비밀번호는 여기에 적지 마세요. Apps Script의 "스크립트 속성"에만 넣어요.
