@@ -2,9 +2,8 @@
  * KINKY BOOTS 공유 허브 — 구글 시트 연결 코드
  *
  * 시트에서 [확장 프로그램 → Apps Script]를 열고 이 파일 내용을 통째로 붙여넣으세요.
- * 팀 비밀번호는 코드에 적지 말고 [프로젝트 설정 → 스크립트 속성]에
- *   TEAM_PASSWORD = (팀 비밀번호)
- * 로 넣으세요. 자세한 순서는 README.md에 있어요.
+ * 비밀번호 없이 사이트 링크를 아는 누구나 추가·편집·삭제할 수 있어요.
+ * '비공개' 탭은 사이트에 보내지 않아요. 자세한 순서는 README.md에 있어요.
  */
 
 // 사이트 탭 이름 → 시트 탭 이름
@@ -15,14 +14,14 @@ const TABS = {
 const PRIVATE_TABS = ['private'];
 
 function doGet(e) {
-  return out_(listAll_(checkPw_(e.parameter.pw)));
+  return out_(listAll_());
 }
 
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out_({ error: '요청 형식이 잘못됐어요.' }); }
-  if (!checkPw_(req.pw)) return out_({ error: '비밀번호가 맞지 않아요.' });
   if (req.action === 'login') return out_({ ok: true });
+  if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -37,11 +36,6 @@ function doPost(e) {
 }
 
 // ---------- 내부 함수 ----------
-
-function checkPw_(pw) {
-  const real = PropertiesService.getScriptProperties().getProperty('TEAM_PASSWORD');
-  return !!real && typeof pw === 'string' && pw === real;
-}
 
 function out_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
@@ -86,13 +80,13 @@ function read_(section) {
   return { sh: sh, keys: keys, rows: rows };
 }
 
-function listAll_(authed) {
+function listAll_() {
   const items = [];
   Object.keys(TABS).forEach(function (sec) {
-    if (PRIVATE_TABS.indexOf(sec) >= 0 && !authed) return;
+    if (PRIVATE_TABS.indexOf(sec) >= 0) return;
     read_(sec).rows.forEach(function (r) { items.push({ id: r.id, section: sec, data: r.data }); });
   });
-  return { items: items, authed: authed };
+  return { items: items, authed: true };
 }
 
 function save_(section, id, data) {

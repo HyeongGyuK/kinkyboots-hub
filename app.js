@@ -19,7 +19,7 @@ const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','t
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
-let items = [], authed = false, pw = '';
+let items = [], authed = true, pw = '';
 const API = C.scriptUrl || '';
 try { pw = sessionStorage.getItem('hub-pw') || ''; } catch (e) {}
 async function api(body) {
@@ -55,8 +55,6 @@ async function load() {
     const j = await r.json();
     items = j.items || [];
     try { localStorage.setItem('hub-cache', JSON.stringify(items.filter(i => i.section !== 'private'))); } catch (e) {}
-    if (pw && !j.authed) { pw = ''; try { sessionStorage.removeItem('hub-pw'); } catch (e) {} }
-    authed = !!j.authed;
     notice('');
   } catch (e) { notice('데이터를 불러오지 못했어요. 잠시 후 새로고침해 주세요.'); }
   loading = false;
@@ -130,8 +128,8 @@ function body(sec, list) {
 }
 function renderPage(sec) {
   const s = S[sec], list = sorted(sec);
-  const extra = sec === 'info' ? `${authed ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button><button class="pbtn l" data-act="private">비공개 정보 편집</button>' : ''}` : '';
-  const priv = sec === 'info' && authed && one('private') ? `<div class="notice" style="background:#fff">🔒 ${esc(one('private').data.door ? '연습실 비밀번호: ' + one('private').data.door : '')}${one('private').data.memo ? '\n' + esc(one('private').data.memo) : ''}</div>` : '';
+  const extra = sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '';
+  const priv = '';
   $('#page').innerHTML = `
     <div class="page-hd"><h1>${esc(s.label)}<small>${list.length}개</small></h1>${s.drive ? folderBtn() : ''}${extra}
       ${authed && safeUrl(C.sheetUrl) ? `<a class="pbtn l" href="${esc(C.sheetUrl)}" target="_blank" rel="noopener">📊 시트에서 편집</a>` : ''}${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
@@ -147,8 +145,6 @@ function render() {
   $('#home').classList.toggle('hidden', cur !== 'home');
   $('#page').classList.toggle('hidden', cur === 'home');
   if (cur === 'home') renderHome(); else renderPage(cur);
-  const lb = $('#lockBtn'); lb.classList.toggle('on', authed);
-  lb.innerHTML = authed ? '🔓 <span>편집 중 · 잠그기</span>' : '🔒 <span>편집 잠금 해제</span>';
 }
 
 // ---- 대화상자 ----
@@ -203,21 +199,11 @@ $('#tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" data-id="${id}"
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.id === 'home') { history.pushState(null, '', location.pathname); render(); } else location.hash = b.dataset.id; });
 window.addEventListener('hashchange', render);
 window.addEventListener('popstate', render);
-$('#lockBtn').addEventListener('click', () => {
-  if (!authed) return loginDialog();
-  pw = ''; authed = false; try { sessionStorage.removeItem('hub-pw'); } catch (e) {}
-  items = items.filter(i => i.section !== 'private'); render();
-});
-$('#doorBtn').addEventListener('click', () => {
-  if (!authed) return loginDialog();
-  const p = one('private')?.data || {};
-  openDialog(`<h2>연습실 비밀번호</h2><p style="font-size:22px;font-weight:700">${esc(p.door || '아직 등록 안 됨')}</p><p class="blank">정보·링크 탭의 “비공개 정보 편집”에서 바꿀 수 있어요.</p><div class="dlg-acts"><button class="pbtn" value="cancel">닫기</button></div>`, async () => {});
-});
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const it = items.find(x => x.id === b.dataset.id), sec = location.hash.slice(1);
   ({ preview: () => { const box = b.closest('.row, tr')?.querySelector('.pv'); if (box) return box.remove(); const f = document.createElement('div'); f.className = 'pv'; f.innerHTML = `<iframe src="${esc(b.dataset.src)}" allow="autoplay; fullscreen" allowfullscreen></iframe>`; (b.closest('.main, td') || b.parentNode).appendChild(f); }, add: () => editDialog(b.dataset.sec), edit: () => editDialog(it.section, it), del: () => deleteDialog(it), login: loginDialog,
-     settings: () => editDialog('settings', one('settings'), SETTINGS), private: () => editDialog('private', one('private'), PRIVATE) })[b.dataset.act]?.();
+     settings: () => editDialog('settings', one('settings'), SETTINGS)})[b.dataset.act]?.();
 });
 
 // ---- 시작 ----
