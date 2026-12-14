@@ -54,6 +54,7 @@ async function load() {
     const r = await fetch(API + '?pw=' + encodeURIComponent(pw));
     const j = await r.json();
     items = j.items || [];
+    try { localStorage.setItem('hub-cache', JSON.stringify(items.filter(i => i.section !== 'private'))); } catch (e) {}
     if (pw && !j.authed) { pw = ''; try { sessionStorage.removeItem('hub-pw'); } catch (e) {} }
     authed = !!j.authed;
     notice('');
@@ -226,6 +227,9 @@ $('#logo').textContent = C.logo || 'IF';
 document.title = `${C.show || ''} — ${C.troupe || ''} 공유 허브`;
 
 if (API) {
+  try { items = JSON.parse(localStorage.getItem('hub-cache') || '[]'); } catch (e) { items = []; }
+  if (!items.length) notice('불러오는 중이에요…');
+  render();
   load();
   // 다른 사람이 고친 내용 반영: 1분마다, 그리고 탭으로 돌아올 때
   setInterval(() => { if (!document.hidden && !dlg.open) load(); }, 60000);
