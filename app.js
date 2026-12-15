@@ -10,13 +10,14 @@ const S = {
   schedule: { label:'일정', sort:'date', fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버','text'],['note','메모','textarea']] },
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
   videos:   { label:'연습영상', sort:'date', desc:true, drive:true, fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url']] },
-  numbers:  { label:'넘버맵', sort:'scene', table:true, fields:[['scene','장면','text'],['no','넘버','text'],['title','제목','text'],['cast','출연','text']] },
+  staging:  { label:'동선·대본', custom:true, fields:[] },
   cast:     { label:'캐스팅', sort:'no', table:true, fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['note','비고','text']] },
   shows:    { label:'공연일정', sort:'date', table:true, fields:[['date','날짜','date'],['time','시간','time'],['venue','장소','text'],['note','메모','text']] },
   info:     { label:'정보·링크', sort:'label', drive:true, table:true, fields:[['label','항목','text'],['value','내용','text'],['url','링크','url']] },
 };
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
+const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';
@@ -82,7 +83,7 @@ function renderHome() {
 
   $('#scoreMeta').textContent = `${of('score').length}곡`;
   $('#videoMeta').textContent = `${of('videos').length}개 · 날짜별 아카이브`;
-  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['◫','배역 · 넘버맵',`${of('numbers').length}장면`,'numbers'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
+  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['◫','동선 · 대본','10기 정리본 v3','staging'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
   $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
 
   $('#venue').textContent = st.venue || '연습실 이름';
@@ -126,7 +127,16 @@ function body(sec, list) {
   return (up.length ? RENDER.schedule(up) : '<div class="empty">남은 일정이 없어요.</div>') +
     (past.length ? `<details class="past-box"><summary>지난 일정 ${past.length}개</summary>${RENDER.schedule(past)}</details>` : '');
 }
+function renderStaging() {
+  if ($('#page iframe.staging')) return;  // 이미 열려 있으면 다시 그리지 않아요 (보던 위치 유지)
+  $('#page').innerHTML = `
+    <div class="page-hd"><h1>동선·대본<small>10기 정리본 v3 (연습대본 기준)</small></h1>
+      <a class="pbtn l" href="staging.html" target="_blank" rel="noopener">↗ 새 창으로 크게 보기</a></div>
+    <p class="blank" style="font-size:12.5px;margin:6px 0 0">여기서 고친 내용은 내 브라우저에만 저장돼요. 모두에게 반영하려면 편집기에서 HTML로 저장한 파일을 저장소의 staging.html로 바꿔 올려주세요.</p>
+    <iframe class="staging" src="staging.html?v=${STAGING_V}" title="동선·대본 정리본"></iframe>`;
+}
 function renderPage(sec) {
+  if (S[sec].custom) return renderStaging();
   const s = S[sec], list = sorted(sec);
   const extra = sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '';
   const priv = '';
