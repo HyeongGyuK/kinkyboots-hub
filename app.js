@@ -11,7 +11,7 @@ const S = {
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
   videos:   { label:'연습영상', sort:'date', desc:true, drive:true, fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url']] },
   staging:  { label:'동선·대본', custom:true, fields:[] },
-  cast:     { label:'캐스팅', sort:'no', fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['note','비고','text']] },
+  cast:     { label:'캐스팅', sort:'no', fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['all','전 팀 공통 (팀 구분 없을 때)','text'],['note','비고','text']] },
   shows:    { label:'공연일정', sort:'date', table:true, fields:[['date','날짜','date'],['time','시간','time'],['venue','장소','text'],['note','메모','text']] },
   info:     { label:'정보·링크', sort:'label', drive:true, table:true, fields:[['label','항목','text'],['value','내용','text'],['url','링크','url']] },
 };
@@ -105,6 +105,8 @@ const link = (u, label) => {
 };
 const folderBtn = () => { const f = safeUrl(one('settings')?.data.folder); return f ? `<a class="pbtn l" href="${esc(f)}" target="_blank" rel="noopener">📁 공용 드라이브</a>` : ''; };
 
+// 팀 구분 없는 배역: '전 팀 공통' 칸이 있거나, A·B·C 이름이 모두 같을 때
+const common = d => d.all || (d.a && d.a === d.b && d.a === d.c ? d.a : '');
 const TEAM = [['a','A팀','앙상블 B'],['b','B팀','앙상블 C'],['c','C팀','앙상블 A']];
 let castTeam = 'all';
 try { castTeam = localStorage.getItem('hub-team') || 'all'; } catch (e) {}
@@ -115,7 +117,7 @@ const RENDER = {
       `<button class="team-chip t-${k}" data-act="team" data-team="${k}" aria-pressed="${castTeam === k}">${l}</button>`).join('');
     return `<div class="teams">${chips}<span class="blank">내 팀만 골라 볼 수 있어요</span></div>
     <table class="cast${castTeam === 'all' ? '' : ' one'}"><thead><tr><th>배역</th>${shown.map(t => `<th class="t-${t[0]}"><span class="dot"></span>${t[1]} <small>${t[2]}</small></th>`).join('')}<th>비고</th>${authed ? '<th></th>' : ''}</tr></thead><tbody>${
-      list.map(i => `<tr><td class="c-role">${esc(i.data.role)}</td>${shown.map(t => `<td class="team t-${t[0]}" data-l="${t[1]}">${esc(i.data[t[0]])}</td>`).join('')}<td class="c-note" data-l="비고">${esc(i.data.note)}</td>${authed ? `<td class="c-act">${acts(i)}</td>` : ''}</tr>`).join('')
+      list.map(i => `<tr><td class="c-role">${esc(i.data.role)}</td>${common(i.data) ? `<td class="team t-all" colspan="${shown.length}" data-l="전 팀">${esc(common(i.data))}</td>` : shown.map(t => `<td class="team t-${t[0]}" data-l="${t[1]}">${esc(i.data[t[0]])}</td>`).join('')}<td class="c-note" data-l="비고">${esc(i.data.note)}</td>${authed ? `<td class="c-act">${acts(i)}</td>` : ''}</tr>`).join('')
     }</tbody></table>`;
   },
   schedule: list => list.map(i => { const d = i.data, dt = pd(d.date); return `<div class="row${dt && dt < today() ? ' past' : ''}">
