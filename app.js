@@ -230,6 +230,24 @@ document.addEventListener('click', e => {
      settings: () => editDialog('settings', one('settings'), SETTINGS)})[b.dataset.act]?.();
 });
 
+// ---- 새 버전 자동 반영 ----
+// 휴대폰 브라우저가 예전 index.html을 붙잡고 있어도, 서버에 새 버전이 있으면 한 번 새로고침해요.
+async function checkUpdate() {
+  try {
+    const mine = (document.querySelector('script[src*="app.js"]')?.getAttribute('src').match(/v=(\d+)/) || [])[1];
+    const html = await fetch('index.html', { cache: 'no-cache' }).then(r => r.text());
+    const live = (html.match(/app\.js\?v=(\d+)/) || [])[1];
+    if (!mine || !live || mine === live) return;
+    if (sessionStorage.getItem('hub-reloaded') === live) return;  // 같은 버전으로 두 번 새로고침하지 않게
+    sessionStorage.setItem('hub-reloaded', live);
+    await fetch('app.js?v=' + live, { cache: 'reload' });
+    await fetch('config.js?v=' + live, { cache: 'reload' });
+    location.reload();
+  } catch (e) {}
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+
 // ---- 시작 ----
 $('#show').textContent = C.show || 'KINKY BOOTS';
 $('#troupe').textContent = C.troupe || '';
