@@ -289,8 +289,39 @@ body.stealth .kpis div,body.stealth .misslist li{background:#1c2128;border-color
       </details>
     </div>
 
+    <div class="card" id="mixCard">
+      <h2><span class="n">7</span>합쳐서 받기 (MP3)</h2>
+      <p class="hint" style="margin-top:0">팀원 녹음 + 내 녹음 + 노래(AR·MR)를 <b>기다리지 않고</b> 이어 붙여 깨끗한 MP3로 만들어요. 드라이브에 있는 <b>최신 녹음</b>으로 언제든 다시 만들 수 있어요.</p>
+      <div class="grid2">
+        <label style="font-size:13px">범위 <select id="mixScope" style="margin-top:4px">
+          <option value="cur">지금 고른 장면 (3번 카드)</option>
+          <option value="pick">장면 여러 개 고르기</option>
+          <option value="all">🎬 전체 대본</option></select></label>
+        <label style="font-size:13px">파일 <select id="mixSplit" style="margin-top:4px">
+          <option value="one">한 파일로</option>
+          <option value="each">장면마다 따로</option></select></label>
+        <label style="font-size:13px">내 대사 <select id="mixMine" style="margin-top:4px">
+          <option value="rec">🎙️ 내 녹음 (없으면 빈칸)</option>
+          <option value="blank">🤐 빈칸 — 따라 말할 시간</option>
+          <option value="skip">빼기</option></select></label>
+        <label style="font-size:13px">상대 대사 <select id="mixPartner" style="margin-top:4px">
+          <option value="blank">👥 팀원 녹음 (없으면 빈칸)</option>
+          <option value="skip">👥 팀원 녹음 (없으면 빼기)</option></select></label>
+        <label style="font-size:13px">노래 구간 <select id="mixSong" style="margin-top:4px">
+          <option value="auto">내 파트가 있으면 MR, 없으면 AR</option>
+          <option value="ar">🎧 AR</option>
+          <option value="mr">🎼 MR</option>
+          <option value="skip">⏭ 빼기</option></select></label>
+        <label class="ck" style="align-self:end"><input type="checkbox" id="mixOverdub" checked> 🎤 MR 위에 내가 부른 노래 겹치기</label>
+      </div>
+      <div id="mixScenes" class="hidden" style="margin-top:8px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px"></div>
+      <p class="hint">녹음이 없는 대사는 조용한 빈칸으로 들어가요(기계 목소리는 파일로 만들 수 없어요). "내가 부른 노래"는 녹음을 켜고 연습할 때 MR에 맞춰 부르면 저장돼요. 이어폰을 끼고 부르면 더 깨끗해요.</p>
+      <button class="btn big" id="mixBtn">📥 합쳐서 MP3 만들기</button>
+      <div id="mixOut" style="margin-top:8px"></div>
+    </div>
+
     <div class="card" id="musicCard">
-      <h2><span class="n">7</span>음원 (AR · MR)</h2>
+      <h2><span class="n">8</span>음원 (AR · MR)</h2>
       <div class="stat" id="musicStat" style="margin:0 0 8px">불러오는 중…</div>
       <div class="row">
         <button class="btn l" id="musicAll">📥 이 기기에 모두 받아두기</button>
@@ -391,6 +422,7 @@ body.stealth .kpis div,body.stealth .misslist li{background:#1c2128;border-color
             <option value="tab">💻 탭 오디오 녹음 (PC 크롬, 가장 깨끗)</option>
           </select></label>
       </div>
+      <p class="hint" style="margin:4px 0 0">💡 기다리지 않고 깨끗하게 받으려면 설정 화면의 <b>7. 합쳐서 받기</b>를 쓰세요. 장면별·전체 모두 몇 초~몇 분이면 돼요.</p>
       <label style="font-size:13px;display:block;margin-top:6px" id="lSongRow">노래 구간은
         <select id="lSong" style="margin-top:4px">
           <option value="ar">🎧 AR로 듣기</option>
@@ -667,6 +699,7 @@ function setScript(text, from) {
 }
 function onScriptChange(from) {
   script = parseScript(el('script').value);
+  setTimeout(() => { if (el('mixScope').value === 'pick') mixSceneList(); }, 0);
   store.set('script', el('script').value);
   const st = el('scriptStat');
   if (script.lines.length) {
@@ -1028,12 +1061,16 @@ async function run() {
         if (!first) first = m;
       }
       let ok = true;
+      // 녹음 중이고 내 파트가 있는 MR이면, MR에 맞춰 부른 내 노래를 따로 저장해요 (합쳐 받기에서 MR 위에 겹쳐요)
+      const mineSong = flow.lines.slice(seg.start, seg.end + 1).some(isMine);
+      seg._onPlay = (pos, t) => { if (rec.mic && rec.mr && mineSong && t.kind === 'mr') { flow.songTake = { seg, t, pos, at: Date.now() }; clipStart(null); } };
       if (smode !== 'skip') ok = await playSong(seg, smode, flow.lines, k => flow.lines[k]?._msg, c => {
         if (seg._card) seg._card.remove(); seg._card = c;
         const anchor = first && first.isConnected ? first : chat.querySelector(`.msg:nth-last-child(${seg.end - seg.start + 1})`);
         chat.insertBefore(c, anchor && anchor.isConnected ? anchor : null);
         c.scrollIntoView({ block: 'start', behavior: 'smooth' });
       }, () => flow.paused || panic.on || my !== flow.token);
+      if (flow.songTake && flow.songTake.seg === seg) { const tk = flow.songTake; flow.songTake = null; songTakeSave(tk, await clipStop(false)); }
       if (ok === null || flow.paused || panic.on || my !== flow.token) return;
       if (ok) { flow.idx = seg.end + 1; updateProgress(); continue; }
       seg.noTrack = true;   // 음원이 없으면 한 줄씩 원래대로
@@ -1328,6 +1365,28 @@ async function vaultSave(L, blob) {
     syncUp();
   } catch (e) {}
 }
+// MR에 맞춰 부른 내 노래 (역할 "🎵노래"). 어느 음원의 몇 초부터 불렀는지 같이 저장해요.
+const SONG_ROLE = '🎵노래';
+const songTakeText = seg => `SONG ${seg.num} · ${seg.title}`;
+async function songTakeSave(tk, blob) {
+  if (!blob || blob.size < 1500 || Date.now() - tk.at < 5000) return;   // 5초 미만은 버려요
+  const text = songTakeText(tk.seg);
+  const meta = `🎵${tk.seg.num}@${Math.round(tk.pos * 100) / 100}@${tk.t.id}`;
+  try {
+    await vault.put({ key: `${SONG_ROLE}|${tkey(text)}`, role: SONG_ROLE, text, scene: meta, mime: blob.type, at: Date.now(), blob, who: me.name, team: me.team, cloud: false });
+    vaultRefresh(); syncUp();
+  } catch (e) {}
+}
+const songTakeMeta = scene => { const m = String(scene || '').match(/^🎵(\d+)@([\d.]+)@(.+)$/); return m ? { num: +m[1], pos: +m[2], trackId: m[3] } : null; };
+// 이 노래 구간에 내가 부른 노래가 있으면 {blob, pos, trackId} (이 기기 → 없으면 드라이브)
+async function songTakeFor(seg) {
+  const text = songTakeText(seg), key = `${SONG_ROLE}|${tkey(text)}`;
+  try { const r = await vault.get(key); if (r?.blob) return { blob: r.blob, ...songTakeMeta(r.scene) }; } catch (e) {}
+  if (!CLOUD || !me.name) return null;
+  const v = (await cloud.voices()).find(x => x.who === me.name && x.role === SONG_ROLE && x.textKey === tkey(text));
+  if (!v) return null;
+  try { const b = await cloud.blob(v); return { blob: b, ...songTakeMeta(v.scene) }; } catch (e) { return null; }
+}
 // 줄 목록에 내 녹음을 붙여요 (L._clip). 이 기기에 없으면 드라이브에서 내 녹음을 받아와요.
 async function vaultAttach(lines) {
   let n = 0;
@@ -1401,7 +1460,7 @@ async function vaultRefresh() {
 function vaultRender() {
   const q = norm(el('vaultSearch').value);
   const list = vaultCache.filter(r => !q || norm(r.text).includes(q) || norm(r.role).includes(q)).slice(0, 300);
-  el('vaultList').innerHTML = list.length ? list.map(r => `<li class="vitem"><div class="t"><small>${esc(r.role)} · ${esc(r.scene || '')} · ${new Date(r.at).toLocaleDateString('ko-KR')}${CLOUD ? (r.cloud ? ' · ☁️ 드라이브' : ' · 📱 기기만') : ''}</small>${esc(r.text)}</div>
+  el('vaultList').innerHTML = list.length ? list.map(r => `<li class="vitem"><div class="t"><small>${esc(r.role)} · ${r.role === SONG_ROLE ? 'MR에 맞춰 부른 내 노래' : esc(r.scene || '')} · ${new Date(r.at).toLocaleDateString('ko-KR')}${CLOUD ? (r.cloud ? ' · ☁️ 드라이브' : ' · 📱 기기만') : ''}</small>${esc(r.text)}</div>
     <button class="clipbtn" data-vplay="${esc(r.key)}" aria-label="듣기">▶</button><button class="clipbtn" data-vdel="${esc(r.key)}" aria-label="지우기">🗑</button></li>`).join('')
     : '<li class="blank">보관된 녹음이 없어요.</li>';
 }
@@ -1593,12 +1652,13 @@ const syncs = {
     if (lo && (!cl || lo.at > cl.at)) return lo;
     return cl || null;
   },
-  async save(trackId, segKey, times) {
-    const k = trackId + '|' + segKey, rec = { key: k, trackId, segKey, times, who: me.name || '', at: Date.now() };
+  async save(trackId, segKey, times, who) {
+    who = who != null ? who : (me.name || '');
+    const k = trackId + '|' + segKey, rec = { key: k, trackId, segKey, times, who, at: Date.now() };
     const lo = this.local(); lo[k] = rec; store.set('syncLocal', lo);
     if (!CLOUD) return false;
     try {
-      const j = await gasPost({ action: 'syncSave', trackId, segKey, times, who: me.name || '' });
+      const j = await gasPost({ action: 'syncSave', trackId, segKey, times, who });
       if (j.error) throw new Error(j.error);
       this.at = 0; return true;
     } catch (e) { return false; }
@@ -1620,21 +1680,33 @@ function lyricFollow(seg, lines, t, card, elFor) {
   for (let k = seg.start; k <= seg.end; k++) get(k)?.classList.add('inSong');
   let times = null, exact = null, cur = -1, dur = 0, a = null, tap = null;
   const row = document.createElement('div'); row.className = 'synrow';
-  row.innerHTML = `<span class="sy">가사 위치 확인 중…</span><button class="clipbtn" data-sync>🎯 싱크 맞추기</button><button class="clipbtn hidden" data-prev>↩ 이전 싱크로</button>`;
+  row.innerHTML = `<span class="sy">가사 위치 확인 중…</span><button class="clipbtn" data-sync>🎯 싱크 맞추기</button><button class="clipbtn hidden" data-prev>↩ 예전 싱크</button>`;
   card.appendChild(row);
   const sy = row.querySelector('.sy');
   const prevBtn = row.querySelector('[data-prev]');
+  const hist = () => (exact?.history?.length ? exact.history : (exact?.prev?.length ? [{ times: exact.prev, who: exact.prevWho || '', at: 0 }] : []));
+  const when = at => { if (!at) return '날짜 모름'; const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   prevBtn.onclick = async () => {
-    if (!exact?.prev?.length) return;
-    const c = await modal('이전 싱크로 되돌릴까요?', `<p style="margin:0">지금 싱크(${esc(exact.who || '이름 없음')})를 이전 싱크(${esc(exact.prevWho || '이름 없음')})로 바꿔요. 다시 누르면 또 바꿀 수 있어요.</p>`, [{ label: '취소' }, { label: '되돌리기', style: '' }]);
+    const h = hist(); if (!h.length) return;
+    const opt = (v, i) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:8px 6px;border-bottom:1px solid var(--line);cursor:pointer">
+      <input type="radio" name="syncPick" value="${i}" ${i === 0 ? 'checked' : ''} style="margin-top:4px">
+      <span><b>${esc(v.who || '이름 없음')}</b> · ${when(v.at)}<br><small class="blank">${v.times.length}줄 맞춤${v.times.length < sl.length ? ` (전체 ${sl.length}줄 중)` : ''}</small></span></label>`;
+    const c = await modal('어느 싱크로 되돌릴까요?', `<p style="margin:0 0 6px">지금: <b>${esc(exact.who || '이름 없음')}</b> · ${when(exact.at)} · ${exact.times.length}줄</p>
+      <p style="margin:0 0 4px" class="blank">예전 싱크 (최근 것이 위, 최대 10개)</p>
+      <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px">${h.map(opt).join('')}</div>
+      <p style="margin:8px 0 0" class="blank">되돌려도 지금 싱크는 목록에 남아서 다시 고를 수 있어요.</p>`, [{ label: '취소' }, { label: '이걸로 되돌리기', style: '' }]);
     if (c !== 1) return;
-    const back = exact.prev, cur0 = exact;
+    const k = +($('input[name="syncPick"]:checked')?.value || 0), pick = h[k];
+    if (!pick) return;
     sy.textContent = '되돌리는 중…';
-    const ok = await syncs.save(t.id, segKey, back);
-    exact = { who: cur0.prevWho, times: back, prev: cur0.times, prevWho: cur0.who }; times = back.slice().sort((p, q) => p[1] - q[1]); cur = -2;
+    const ok = await syncs.save(t.id, segKey, pick.times, pick.who || '');   // 되돌려도 처음 맞춘 사람 이름은 그대로
+    const curRec = { times: exact.times, who: exact.who || '', at: exact.at || 0 };
+    const rest = h.filter((_, i) => i !== k);
+    exact = { who: pick.who, at: Date.now(), times: pick.times, history: [curRec, ...rest].slice(0, 10) };
+    times = pick.times.slice().sort((p, q) => p[1] - q[1]); cur = -2;
     label(); if (!ok) sy.innerHTML += ' <span class="blank">(이 기기에만 저장됨)</span>';
   };
-  const label = () => { prevBtn.classList.toggle('hidden', !(exact?.prev?.length) || !!tap); sy.innerHTML = exact ? `✅ 가사 싱크${exact.who ? ' · ' + esc(exact.who) + ' 맞춤' : ''}` : '〰️ 가사 위치는 대략이에요'; row.querySelector('[data-sync]').textContent = exact ? '🎯 다시 맞추기' : '🎯 싱크 맞추기'; };
+  const label = () => { const n = hist().length; prevBtn.classList.toggle('hidden', !n || !!tap); prevBtn.textContent = `↩ 예전 싱크 (${n})`; sy.innerHTML = exact ? `✅ 가사 싱크${exact.who ? ' · ' + esc(exact.who) + ' 맞춤' : ''}` : '〰️ 가사 위치는 대략이에요'; row.querySelector('[data-sync]').textContent = exact ? '🎯 다시 맞추기' : '🎯 싱크 맞추기'; };
   syncs.get(t.id, segKey).then(x => { if (x && x.times?.length) { exact = x; times = x.times.slice().sort((p, q) => p[1] - q[1]); } label(); });
   const mark = off => {
     if (off === cur) return; const prev = sl[cur]; cur = off;
@@ -1674,7 +1746,8 @@ function lyricFollow(seg, lines, t, card, elFor) {
       // 일부만 다시 맞췄으면, 예전에 맞춘 뒷부분은 살려둬요
       if (exact?.times?.length > got.length) exact.times.filter(x => x[0] >= got.length && x[1] > got[got.length - 1][1]).forEach(x => got.push(x));
       const ok = await syncs.save(t.id, segKey, got);
-      exact = { who: me.name || '', times: got, prev: exact?.times || null, prevWho: exact?.who || '' }; times = got.slice();
+      const oldRec = exact?.times?.length ? [{ times: exact.times, who: exact.who || '', at: exact.at || 0 }] : [];
+      exact = { who: me.name || '', at: Date.now(), times: got, history: [...oldRec, ...hist()].slice(0, 10) }; times = got.slice();
       label(); if (!ok) sy.innerHTML += ' <span class="blank">(이 기기에만 저장됨)</span>';
     } else label();
   };
@@ -1730,8 +1803,8 @@ async function playSong(seg, mode, lines, elFor, mount, isStopped) {
   st.textContent = (t.kind === 'mr' ? '🎼 MR' : '🎧 AR') + ' 재생 중';
   const follow = lyricFollow(seg, lines, t, card, elFor);
   card.querySelector('[data-skip]').onclick = () => { seg._skip = true; if (audioNow) audioNow.stop(); };
-  seg._skip = false;
-  const onTime = (c, d) => { follow.time(c, d); if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } };
+  seg._skip = false; seg._playing = false;
+  const onTime = (c, d) => { if (!seg._playing) { seg._playing = true; try { seg._onPlay && seg._onPlay(c, t); } catch (e) {} } follow.time(c, d); if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } };
   let end = await playAudio(url, { start: seg._pos || 0, onTime });
   if (end.failed && !seg._skip && !isStopped()) {
     // 휴대폰이 자동 재생을 막았어요 → 한 번 눌러주면 재생돼요
@@ -1953,6 +2026,219 @@ function listenJump(i) {
   lis.idx = Math.max(0, Math.min(lis.lines.length - 1, i)); listenUI();
   if (was) listenPlay();
 }
+
+
+// ───────────────────────── 합쳐서 받기 (MP3) ─────────────────────────
+// 녹음 원본을 실시간 재생 없이 이어 붙여요. 장면 하나씩 만들고 바로 MP3로 바꿔서 휴대폰 메모리를 아껴요.
+const MIX_SR = 32000, MIX_KBPS = 96;
+const loadScript = (src, test) => new Promise(res => {
+  if (test()) return res(true);
+  const sc = document.createElement('script'); sc.src = src;
+  sc.onload = () => res(!!test()); sc.onerror = () => { sc.remove(); res(false); };
+  document.head.appendChild(sc);
+});
+const loadLame = () => loadScript('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js', () => window.lamejs && window.lamejs.Mp3Encoder);
+const loadZip = () => loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', () => window.JSZip);
+let mixDec = null;
+async function mixDecode(blob) {
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!mixDec) mixDec = new Ctx(1, MIX_SR, MIX_SR);
+  const ab = await blob.arrayBuffer();
+  const buf = await new Promise((res, rej) => { const p = mixDec.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  if (buf.sampleRate !== MIX_SR) throw new Error('rate');
+  const n = buf.length, ch = buf.numberOfChannels, out = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ch; }
+  return out;
+}
+const silence = sec => ({ gap: Math.max(0, sec) });
+// 이 기기 → 드라이브 순서로 내 녹음 찾기
+async function myBlob(L) {
+  try { const r = await vault.get(vault.key(L)); if (r?.blob) return r.blob; } catch (e) {}
+  if (!CLOUD || !me.name) return null;
+  const v = (await cloud.voices()).find(x => x.who === me.name && x.role === L.role && x.textKey === tkey(L.text));
+  if (!v) return null;
+  try { return await cloud.blob(v); } catch (e) { return null; }
+}
+async function teamBlob(L) {
+  if (!CLOUD) return null;
+  const c = (await cloud.voices()).filter(v => v.textKey === tkey(L.text) && v.role === L.role && v.who !== me.name);
+  if (!c.length) return null;
+  c.sort((a, b) => ((b.team === me.team && !!me.team) - (a.team === me.team && !!me.team)) || b.at - a.at);
+  try { return { blob: await cloud.blob(c[0]), who: c[0].who }; } catch (e) { return null; }
+}
+const speakSec = L => Math.min(12, Math.max(1.2, norm(L.text).length * 0.18 + 0.6));   // 말하는 데 걸릴 대략 시간
+const blankSec = L => Math.min(14, Math.max(1.5, norm(L.text).length * 0.3 + 0.8));    // 따라 말할 시간
+// 장면 하나 → [조각들]. 조각: {pcm} | {gap:초} | {pcm, over:{pcm, at}}
+async function mixScene(lines, opt, st, prog) {
+  const out = [silence(0.8)], segs = songSegments(lines);
+  for (let i = 0; i < lines.length; i++) {
+    if (opt.cancel) throw new Error('cancel');
+    const L = lines[i];
+    prog(i, lines.length);
+    const seg = segs.find(x => x.start === i);
+    if (seg) {
+      if (opt.song === 'skip') { i = seg.end; continue; }
+      const mineIn = lines.slice(seg.start, seg.end + 1).some(isMine);
+      const mode = opt.song === 'auto' ? (mineIn ? 'mr' : 'ar') : opt.song;
+      const set = (await music.byNum())[seg.num];
+      const t = set && (set[mode] || set[mode === 'mr' ? 'ar' : 'mr']);
+      if (t) {
+        try {
+          const pcm = await mixDecode(await (await fetch(await music.url(t))).blob());
+          const piece = { pcm };
+          if (opt.overdub && t.kind === 'mr') {
+            const tk = await songTakeFor(seg);
+            if (tk && tk.trackId === t.id) { try { piece.over = { pcm: await mixDecode(tk.blob), at: Math.round((tk.pos || 0) * MIX_SR) }; st.over++; } catch (e) { st.fail++; } }
+          }
+          out.push(piece, silence(0.6)); st.songs++;
+          i = seg.end; continue;
+        } catch (e) { st.fail++; }
+      }
+    }
+    if (L.type !== 'dialogue') continue;
+    if (isMine(L)) {
+      if (opt.mine === 'skip') continue;
+      let b = opt.mine === 'rec' ? await myBlob(L) : null, done = false;
+      if (b) { try { out.push({ pcm: await mixDecode(b) }, silence(0.35)); st.mine++; done = true; } catch (e) { st.fail++; } }
+      if (!done) { out.push(silence(blankSec(L) + 0.35)); st.blank++; }
+    } else {
+      const tb = await teamBlob(L);
+      let done = false;
+      if (tb) { try { out.push({ pcm: await mixDecode(tb.blob) }, silence(0.35)); st.team++; st.who.add(tb.who); done = true; } catch (e) { st.fail++; } }
+      if (!done) { if (opt.partner === 'skip') { st.cut++; continue; } out.push(silence(speakSec(L) + 0.35)); st.blank++; }
+    }
+  }
+  out.push(silence(1.2));
+  return out;
+}
+// 조각들 → 한 줄 소리(Float32)
+function mixRender(parts) {
+  let n = 0;
+  for (const p of parts) n += p.gap != null ? Math.round(p.gap * MIX_SR) : Math.max(p.pcm.length, p.over ? p.over.at + p.over.pcm.length : 0);
+  const buf = new Float32Array(n);
+  let o = 0;
+  for (const p of parts) {
+    if (p.gap != null) { o += Math.round(p.gap * MIX_SR); continue; }
+    buf.set(p.pcm, o);
+    let len = p.pcm.length;
+    if (p.over) {
+      const a = o + p.over.at, v = p.over.pcm;
+      for (let k = 0; k < v.length && a + k < buf.length; k++) buf[a + k] += v[k] * 0.9;
+      len = Math.max(len, p.over.at + v.length);
+    }
+    o += len;
+  }
+  for (let k = 0; k < buf.length; k++) { const x = buf[k]; if (x > 1 || x < -1) buf[k] = Math.tanh(x); }   // 겹친 곳이 찢어지지 않게
+  return buf;
+}
+// MP3 인코더 (여러 장면을 한 파일로 이어 쓸 수 있게 한 개를 계속 써요)
+function mp3Writer() {
+  const enc = new lamejs.Mp3Encoder(1, MIX_SR, MIX_KBPS), parts = [];
+  return {
+    async write(f32, onPct) {
+      const step = 1152 * 32, i16 = new Int16Array(step);
+      for (let k = 0; k < f32.length; k += step) {
+        const m = Math.min(step, f32.length - k), view = m === step ? i16 : new Int16Array(m);
+        for (let j = 0; j < m; j++) { const x = f32[k + j]; view[j] = x < 0 ? Math.max(-32768, x * 32768) : Math.min(32767, x * 32767); }
+        const mp3 = enc.encodeBuffer(view); if (mp3.length) parts.push(new Uint8Array(mp3));
+        if ((k / step) % 8 === 0) { onPct && onPct(k / f32.length); await new Promise(r => setTimeout(r, 0)); }
+      }
+    },
+    end() { const e = enc.flush(); if (e.length) parts.push(new Uint8Array(e)); return new Blob(parts, { type: 'audio/mpeg' }); }
+  };
+}
+// MP3를 못 만들 때(인터넷 차단 등) 쓰는 WAV (16kHz로 줄여서)
+function wavWriter() {
+  const parts = []; let bytes = 0;
+  return {
+    async write(f32) { const n = Math.floor(f32.length / 2), a = new Int16Array(n); for (let i = 0; i < n; i++) { const x = (f32[2 * i] + f32[2 * i + 1]) / 2; a[i] = Math.max(-32768, Math.min(32767, x * 32767)); } parts.push(a); bytes += a.byteLength; },
+    end() {
+      const h = new DataView(new ArrayBuffer(44)), w = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); h.setUint32(4, 36 + bytes, true); w(8, 'WAVE'); w(12, 'fmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+      h.setUint32(24, 16000, true); h.setUint32(28, 32000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, bytes, true);
+      return new Blob([h.buffer, ...parts], { type: 'audio/wav' });
+    }
+  };
+}
+const safeFile = s => String(s).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+const mixState = { busy: false, opt: null, files: [] };
+function mixSceneList() {
+  const box = el('mixScenes'), picked = new Set(store.get('mixPicked', []) || []);
+  box.innerHTML = script.scenes.map((sc, i) => {
+    const mine = script.lines.filter(l => l.scene === sc && isMine(l)).length;
+    return `<label class="ck" style="display:flex;padding:3px 0"><input type="checkbox" data-sc="${i}" ${picked.has(sc) ? 'checked' : ''}> ${mine ? '⭐ ' : ''}${esc(sc)}</label>`;
+  }).join('') || '<span class="blank">대본을 먼저 불러와 주세요.</span>';
+}
+function mixScopeScenes() {
+  const v = el('mixScope').value;
+  if (v === 'all') return script.scenes.slice();
+  if (v === 'pick') return [...el('mixScenes').querySelectorAll('input:checked')].map(x => script.scenes[+x.dataset.sc]).filter(Boolean);
+  const s = el('scene').value;
+  return s === 'ALL' ? script.scenes.slice() : [s];
+}
+async function mixRun() {
+  if (mixState.busy) { mixState.opt && (mixState.opt.cancel = true); return; }
+  const scenes = mixScopeScenes();
+  if (!scenes.length) return toast('받을 장면을 골라 주세요.');
+  if (!myRoles.length) return toast('2번 카드에서 내 배역을 먼저 골라 주세요.');
+  const opt = { mine: el('mixMine').value, partner: el('mixPartner').value, song: el('mixSong').value, overdub: el('mixOverdub').checked, cancel: false };
+  const split = el('mixSplit').value === 'each' && scenes.length > 1;
+  const out = el('mixOut'), btn = el('mixBtn');
+  mixState.busy = true; mixState.opt = opt; mixState.files = []; btn.textContent = '✖ 그만 만들기';
+  const say = h => { out.innerHTML = `<div class="stat" style="margin:0">${h}</div>`; };
+  say('⏳ 준비 중… (MP3 도구 불러오는 중)');
+  const mp3 = await loadLame();
+  const st = { mine: 0, team: 0, blank: 0, cut: 0, songs: 0, over: 0, fail: 0, who: new Set() };
+  const base = `킹키부츠 ${safeFile(myRoles.join(' '))}`;
+  try {
+    if (CLOUD) { await cloud.voices(true); if (opt.song !== 'skip') await music.tracks(); }
+    let w = null, secs = 0, total = 0;
+    for (let si = 0; si < scenes.length; si++) {
+      const sc = scenes[si], lines = script.lines.filter(l => l.scene === sc);
+      const head = `장면 <b>${si + 1}/${scenes.length}</b> · ${esc(sc)}`;
+      const parts = await mixScene(lines, opt, st, (i, n) => { if (i % 4 === 0) say(`⏳ ${head}<br>녹음 모으는 중 ${i}/${n}줄`); });
+      say(`⏳ ${head}<br>소리 이어 붙이는 중…`);
+      await new Promise(r => setTimeout(r, 0));
+      const pcm = mixRender(parts); parts.length = 0;
+      secs = pcm.length / MIX_SR; total += secs;
+      if (!w) w = mp3 ? mp3Writer() : wavWriter();
+      await w.write(pcm, p => say(`⏳ ${head}<br>${mp3 ? 'MP3' : 'WAV'}로 바꾸는 중 ${Math.round(p * 100)}%`));
+      if (split) { mixState.files.push({ name: `${base} ${String(si + 1).padStart(2, '0')} ${safeFile(sc)}.${mp3 ? 'mp3' : 'wav'}`, blob: w.end(), secs }); w = null; }
+      if (opt.cancel) throw new Error('cancel');
+    }
+    if (!split) {
+      const label = scenes.length === script.scenes.length ? '전체' : scenes.length === 1 ? safeFile(scenes[0]) : `${scenes.length}장면`;
+      mixState.files.push({ name: `${base} ${label} ${stamp()}.${mp3 ? 'mp3' : 'wav'}`, blob: w.end(), secs: total });
+    }
+    const size = mixState.files.reduce((a, f) => a + f.blob.size, 0);
+    const list = mixState.files.map((f, i) => `<li class="vitem"><div class="t"><small>${mmss(f.secs)} · ${mb(f.blob.size)}</small>${esc(f.name)}</div><button class="clipbtn" data-mixplay="${i}" aria-label="듣기">▶</button><button class="clipbtn" data-mixdl="${i}">⬇ 받기</button></li>`).join('');
+    out.innerHTML = `<div class="stat" style="margin:0 0 6px">✅ 다 만들었어요 · 전체 ${mmss(total)} · ${mb(size)}<br>
+      <small>👥 팀원 녹음 ${st.team}줄${st.who.size ? ' (' + esc([...st.who].slice(0, 4).join(', ')) + (st.who.size > 4 ? ' 외' : '') + ')' : ''} · 🎙️ 내 녹음 ${st.mine}줄 · 🤐 빈칸 ${st.blank}줄${st.cut ? ` · 뺀 대사 ${st.cut}줄` : ''} · 🎵 노래 ${st.songs}곡${st.over ? ` (내 노래 겹침 ${st.over}곡)` : ''}${st.fail ? ` · ⚠️ 못 읽은 녹음 ${st.fail}개` : ''}${mp3 ? '' : '<br>⚠️ MP3 도구를 못 불러와서 WAV로 만들었어요 (파일이 커요).'}</small></div>
+      <ul class="misslist" style="max-height:300px;overflow:auto">${list}</ul>
+      ${mixState.files.length > 1 ? '<button class="btn l" id="mixZip">📦 모두 묶어서 받기 (.zip)</button>' : ''}`;
+  } catch (e) {
+    say(e.message === 'cancel' ? '그만 만들었어요.' : '⚠️ 만들지 못했어요: ' + esc(e.message || '') + '<br><small>휴대폰 메모리가 부족하면 "장면마다 따로"나 장면 몇 개만 골라서 해보세요.</small>');
+  }
+  mixState.busy = false; mixState.opt = null; btn.textContent = '📥 합쳐서 MP3 만들기';
+}
+el('mixOut').addEventListener('click', async e => {
+  const d = e.target.closest('[data-mixdl]'), pl = e.target.closest('[data-mixplay]');
+  if (d) { const f = mixState.files[+d.dataset.mixdl]; if (f) download(f.blob, f.name); }
+  if (pl) { const f = mixState.files[+pl.dataset.mixplay]; if (!f) return; if (audioNow && pl.dataset.playing) { audioNow.stop(); return; } pl.dataset.playing = '1'; pl.textContent = '⏹'; await playAudio(URL.createObjectURL(f.blob)); delete pl.dataset.playing; pl.textContent = '▶'; }
+  if (e.target.id === 'mixZip') {
+    const b = e.target; b.disabled = true; b.textContent = '⏳ 묶는 중…';
+    if (!(await loadZip())) { b.disabled = false; b.textContent = '📦 모두 묶어서 받기 (.zip)'; return toast('묶기 도구를 불러오지 못했어요. 파일을 하나씩 받아 주세요.'); }
+    const z = new JSZip(); mixState.files.forEach(f => z.file(f.name, f.blob));
+    download(await z.generateAsync({ type: 'blob', compression: 'STORE' }), `킹키부츠 장면별 ${stamp()}.zip`);
+    b.disabled = false; b.textContent = '📦 모두 묶어서 받기 (.zip)';
+  }
+});
+el('mixBtn').onclick = () => mixRun();
+el('mixScope').addEventListener('change', () => { el('mixScenes').classList.toggle('hidden', el('mixScope').value !== 'pick'); if (el('mixScope').value === 'pick') mixSceneList(); store.set('mixScope', el('mixScope').value); });
+el('mixScenes').addEventListener('change', () => store.set('mixPicked', mixScopeScenes()));
+['mixSplit', 'mixMine', 'mixPartner', 'mixSong'].forEach(id => { const v = store.get(id, ''); if (v) el(id).value = v; el(id).addEventListener('change', () => store.set(id, el(id).value)); });
+el('mixOverdub').checked = store.get('mixOverdub', true) !== false; el('mixOverdub').addEventListener('change', () => store.set('mixOverdub', el('mixOverdub').checked));
+{ const v = store.get('mixScope', ''); if (v) { el('mixScope').value = v; if (v === 'pick') { el('mixScenes').classList.remove('hidden'); } } }
 
 // ───────────────────────── 무음 · 스텔스 · 위장 ─────────────────────────
 function silent() {

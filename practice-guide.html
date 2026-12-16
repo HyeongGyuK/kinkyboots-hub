@@ -57,7 +57,7 @@ footer{text-align:center;color:var(--sub);font-size:13px;padding:10px 0 30px}
 </div></header>
 
 <nav><div class="wrap">
-  <a href="#quick">⚡ 빠른 시작</a><a href="#setup">1~5 설정</a><a href="#practice">연습하기</a><a href="#song">🎵 노래</a><a href="#record">🎙️ 녹음</a><a href="#listen">🎧 듣기 모드</a><a href="#vault">6 보관함</a><a href="#music">7 음원</a><a href="#secret">🤫 몰래 연습</a><a href="#faq">❓ 문제 해결</a>
+  <a href="#quick">⚡ 빠른 시작</a><a href="#setup">1~5 설정</a><a href="#practice">연습하기</a><a href="#song">🎵 노래</a><a href="#record">🎙️ 녹음</a><a href="#listen">🎧 듣기 모드</a><a href="#vault">6 보관함</a><a href="#mix">7 합쳐서 받기</a><a href="#music">8 음원</a><a href="#secret">🤫 몰래 연습</a><a href="#faq">❓ 문제 해결</a>
 </div></nav>
 
 <main>
@@ -75,6 +75,7 @@ footer{text-align:center;color:var(--sub);font-size:13px;padding:10px 0 30px}
     <div><b>🎧 출퇴근길에 듣기</b>연습 없이 듣기만 하기</div>
     <div><b>🎙️ 내 목소리 남기기</b>녹음 켜고 연습 → 드라이브 자동 저장</div>
     <div><b>🎵 노래 연습</b>내 파트가 있으면 MR이 나와요</div>
+    <div><b>📥 파일로 받기</b>7. 합쳐서 받기 → 팀원 + 내 목소리 + 노래 MP3</div>
   </div>
   <div class="tip">💡 설정은 기기에 저장돼요. 다음에 열면 고른 배역과 장면이 그대로 있어요.</div>
 </section>
@@ -175,7 +176,7 @@ footer{text-align:center;color:var(--sub);font-size:13px;padding:10px 0 30px}
     <li>잘못 눌렀으면 <span class="ui">↩ 한 줄 취소</span>를 누르고, 그만하려면 <span class="ui">✖ 그만하기</span>를 눌러요.</li>
     <li>끝까지 하면 자동 저장돼요. 중간에 노래를 넘겨도 누른 만큼은 저장돼요.</li>
   </ol>
-  <p>누가 싱크를 잘못 덮어썼다면 노래 카드의 <span class="ui">↩ 이전 싱크로</span>를 눌러 바로 전 싱크로 되돌려요.</p>
+  <p>누가 싱크를 잘못 덮어썼다면 노래 카드의 <span class="ui">↩ 예전 싱크 (개수)</span>를 눌러요. 예전 싱크가 <b>누가 · 언제 · 몇 줄</b>로 최근 10개까지 나오고, 골라서 되돌릴 수 있어요. 되돌려도 지금 싱크는 목록에 남아요.</p>
   <div class="note">🎼 AR과 MR은 반주 길이가 달라서 <b>따로</b> 맞춰야 해요. 앞부분만 다시 맞추면 예전에 맞춘 뒷부분은 그대로 남아요.</div>
   <div class="tip">💡 가사가 한 줄에 길게 들어간 곳은 그 줄 전체가 한 번에 표시돼요.</div>
 </section>
@@ -218,6 +219,7 @@ footer{text-align:center;color:var(--sub);font-size:13px;padding:10px 0 30px}
     <li><span class="ui">▶ 재생</span>을 누르고 끝까지 두면 <span class="ui">🎧 녹음 파일 저장</span>이 나와요. 받은 파일을 일하면서 틀어 두면 돼요.</li>
   </ol>
   <div class="tip">💡 노래 구간도 AR로 들어가서 공연 흐름 그대로 이어진 파일이 돼요. <span class="ui">WAV로 저장</span>은 다른 기기에서도 잘 열려요.</div>
+  <div class="note">⚡ 이 방법은 실제 길이만큼 기다려야 하고, 녹음이 끝난 그 자리에서 저장해야 해요. <b>기다리지 않고 깨끗하게</b> 받으려면 <a href="#mix">7. 합쳐서 받기</a>를 쓰세요.</div>
 </section>
 
 <section id="vault">
@@ -229,8 +231,32 @@ footer{text-align:center;color:var(--sub);font-size:13px;padding:10px 0 30px}
   </ul>
 </section>
 
+<section id="mix">
+  <h2><span class="n">7</span>합쳐서 받기 (MP3)</h2>
+  <p>팀원 녹음 + 내 녹음 + 노래(AR·MR) + <b>MR 위에 내가 부른 노래</b>를 <b>기다리지 않고</b> 이어 붙여 깨끗한 MP3 파일로 만들어요. 실시간으로 재생하며 녹음하는 게 아니라서, 장면 하나는 몇 초, 전체 대본도 몇 분이면 돼요.</p>
+  <table>
+    <tr><th>범위</th><td>지금 고른 장면 · <b>장면 여러 개 고르기</b> · <b>🎬 전체 대본</b></td></tr>
+    <tr><th>파일</th><td><b>한 파일로</b> 이어서, 또는 <b>장면마다 따로</b>. 따로 만들면 <span class="ui">📦 모두 묶어서 받기 (.zip)</span>도 돼요</td></tr>
+    <tr><th>내 대사</th><td>🎙️ 내 녹음(없으면 빈칸) · 🤐 빈칸(따라 말할 시간) · 빼기</td></tr>
+    <tr><th>상대 대사</th><td>👥 팀원 녹음. 없는 대사는 빈칸으로 두거나 빼요</td></tr>
+    <tr><th>노래 구간</th><td>내 파트가 있으면 MR, 없으면 AR · 🎧 AR · 🎼 MR · ⏭ 빼기</td></tr>
+    <tr><th>🎤 내가 부른 노래 겹치기</th><td>MR 위에 내가 부른 노래를 겹쳐 넣어요</td></tr>
+  </table>
+  <h3>언제든지 받을 수 있어요</h3>
+  <p>녹음 원본은 드라이브에 있어서, 누르는 그때의 <b>최신 녹음</b>으로 새로 만들어요. 팀원이 녹음을 더 올리면 다음에 받을 때 반영돼요. 만들어진 파일은 <span class="ui">▶</span>로 바로 들어보고 <span class="ui">⬇ 받기</span>로 저장해요.</p>
+  <h3>🎤 내가 부른 노래 남기기</h3>
+  <ol>
+    <li><b>5. 연습 옵션</b>에서 🎙️ 녹음을 켜고, 노래 구간을 MR로 해서 연습해요. 추천 설정이면 내 파트가 있는 곡은 MR이 나와요.</li>
+    <li>MR이 나오는 동안 부르면 그 노래가 따로 저장돼요. 5초 미만은 저장하지 않아요. 같은 곡을 다시 부르면 새 녹음으로 바뀌어요.</li>
+    <li>합쳐서 받을 때 그 MR 위에 겹쳐서 들어가요.</li>
+  </ol>
+  <div class="tip">💡 <b>이어폰을 끼고</b> 부르면 MR이 마이크에 다시 들어가지 않아서 훨씬 깨끗해요.</div>
+  <div class="warn">녹음이 없는 대사는 <b>조용한 빈칸</b>으로 들어가요. 기계 목소리는 파일로 만들 수 없어요. 팀원들이 녹음을 많이 올릴수록 완성도가 높아져요.</div>
+  <div class="note">📱 휴대폰에서 노래를 넣어 <b>전체 대본</b>을 한 번에 만들면 느리거나 메모리가 부족할 수 있어요. 그럴 땐 <b>장면마다 따로</b>나 장면 몇 개씩 만들어 보세요.</div>
+</section>
+
 <section id="music">
-  <h2><span class="n">7</span>음원 (AR · MR)</h2>
+  <h2><span class="n">8</span>음원 (AR · MR)</h2>
   <ul>
     <li>드라이브에 있는 곡 수가 보이고, <span class="ui">🎵 곡 목록 · 바로 듣기</span>에서 곡마다 <span class="ui">▶ AR</span> <span class="ui">▶ MR</span>로 바로 들어요.</li>
     <li>한 번 들은 곡은 기기에 저장돼서 <b>다음부터 데이터를 안 써요</b>. 목록에 "📱 기기에 저장됨"으로 보여요.</li>
