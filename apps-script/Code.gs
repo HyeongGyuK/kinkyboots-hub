@@ -4,6 +4,9 @@
  * 시트에서 [확장 프로그램 → Apps Script]를 열고 이 파일 내용을 통째로 붙여넣으세요.
  * 비밀번호 없이 사이트 링크를 아는 누구나 추가·편집·삭제할 수 있어요.
  * '비공개' 탭은 사이트에 보내지 않아요. 자세한 순서는 README.md에 있어요.
+ *
+ * 대사 연습 녹음은 이 계정의 구글 드라이브 "킹키부츠 녹음" 폴더에 저장되고,
+ * 목록은 이 시트의 "녹음" 탭에 쌓여요. 처음 한 번은 편집기에서 setupVoice 를 실행해서 권한을 승인해 주세요.
  */
 
 // 사이트 탭 이름 → 시트 탭 이름
@@ -13,7 +16,14 @@ const TABS = {
 };
 const PRIVATE_TABS = ['private'];
 
+const VOICE_TAB = '녹음';
+const VOICE_FOLDER = '킹키부츠 녹음';
+const VOICE_HEAD = ['key', 'who', 'team', 'role', 'text', 'scene', 'fileId', 'mime', 'at', 'size', 'textKey'];
+
 function doGet(e) {
+  const p = e.parameter || {};
+  if (p.action === 'voiceList') return out_(voiceList_());
+  if (p.action === 'voiceGet') return out_(voiceGet_(p.id));
   return out_(listAll_());
 }
 
@@ -21,6 +31,13 @@ function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out_({ error: '요청 형식이 잘못됐어요.' }); }
   if (req.action === 'login') return out_({ ok: true });
+  if (req.action === 'voiceSave' || req.action === 'voiceDelete') {
+    const vlock = LockService.getScriptLock();
+    vlock.waitLock(25000);
+    try { return out_(req.action === 'voiceSave' ? voiceSave_(req) : voiceDelete_(req.key, req.who)); }
+    catch (err) { return out_({ error: '드라이브 저장 중 문제가 생겼어요: ' + err.message }); }
+    finally { vlock.releaseLock(); }
+  }
   if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
   const lock = LockService.getScriptLock();
@@ -111,6 +128,100 @@ function remove_(section, id) {
   const rowId = String(id || '').split(':').pop();
   const found = t.rows.filter(function (r) { return r.rowId === rowId; })[0];
   if (!found) return { error: '이미 지워졌거나 찾을 수 없어요.' };
+  t.sh.deleteRow(found.row);
+  return { ok: true };
+}
+
+// ---------- 대사 연습 녹음 (구글 드라이브) ----------
+
+// 편집기에서 한 번 실행하면 폴더·탭을 만들고 드라이브 권한을 승인받아요.
+function setupVoice() {
+  voiceSheet_();
+  const f = voiceFolder_();
+  Logger.log('녹음 폴더: ' + f.getUrl());
+}
+
+function voiceSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(VOICE_TAB);
+  if (!sh) {
+    sh = ss.insertSheet(VOICE_TAB);
+    sh.getRange(1, 1, 1, VOICE_HEAD.length).setValues([VOICE_HEAD]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function voiceFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('VOICE_FOLDER_ID');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const it = DriveApp.getFoldersByName(VOICE_FOLDER);
+  const f = it.hasNext() ? it.next() : DriveApp.createFolder(VOICE_FOLDER);
+  props.setProperty('VOICE_FOLDER_ID', f.getId());
+  return f;
+}
+
+function voiceRows_() {
+  const sh = voiceSheet_();
+  const v = sh.getDataRange().getDisplayValues();
+  const head = v[0];
+  const rows = [];
+  for (let i = 1; i < v.length; i++) {
+    if (!v[i][0]) continue;
+    const o = {};
+    head.forEach(function (k, j) { o[k] = v[i][j]; });
+    rows.push({ row: i + 1, o: o });
+  }
+  return { sh: sh, rows: rows };
+}
+
+function voiceList_() {
+  return {
+    voices: voiceRows_().rows.map(function (r) {
+      const o = r.o;
+      return { key: o.key, who: o.who, team: o.team, role: o.role, textKey: o.textKey, scene: o.scene, id: o.fileId, mime: o.mime, at: Number(o.at) || 0, size: Number(o.size) || 0 };
+    })
+  };
+}
+
+function safeName_(s) { return String(s || '').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 20) || 'x'; }
+
+function voiceSave_(q) {
+  if (!q.who || !q.role || !q.textKey || !q.data) return { error: '녹음 정보가 부족해요.' };
+  if (String(q.data).length > 10 * 1024 * 1024) return { error: '녹음이 너무 길어요 (한 줄에 7MB까지).' };
+  const mime = /^audio\/[\w.+-]+(;.*)?$/.test(q.mime || '') ? q.mime : 'audio/webm';
+  const bytes = Utilities.base64Decode(q.data);
+  const ext = /mp4|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : 'webm';
+  const name = safeName_(q.who) + '_' + safeName_(q.role) + '_' + Utilities.getUuid().slice(0, 8) + '.' + ext;
+  const file = voiceFolder_().createFile(Utilities.newBlob(bytes, mime.split(';')[0], name));
+  file.setDescription(String(q.text || '').slice(0, 500));
+  const key = [q.who, q.role, q.textKey].join('|');
+  const t = voiceRows_();
+  const found = t.rows.filter(function (r) { return r.o.key === key; })[0];
+  const line = [key, q.who, q.team || '', q.role, String(q.text || '').slice(0, 1000), q.scene || '', file.getId(), mime, String(q.at || Date.now()), String(bytes.length), q.textKey];
+  const target = found ? found.row : t.sh.getLastRow() + 1;
+  const range = t.sh.getRange(target, 1, 1, line.length);
+  range.setNumberFormat('@');
+  range.setValues([line]);
+  if (found && found.o.fileId) { try { DriveApp.getFileById(found.o.fileId).setTrashed(true); } catch (e) {} }
+  return { ok: true, key: key, id: file.getId() };
+}
+
+// 목록("녹음" 탭)에 있는 파일만 내보내요. 다른 드라이브 파일은 절대 읽지 않아요.
+function voiceGet_(id) {
+  const r = voiceRows_().rows.filter(function (x) { return x.o.fileId === id; })[0];
+  if (!r) return { error: '녹음을 찾지 못했어요.' };
+  const blob = DriveApp.getFileById(id).getBlob();
+  return { mime: r.o.mime, data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+function voiceDelete_(key, who) {
+  const t = voiceRows_();
+  const found = t.rows.filter(function (r) { return r.o.key === key; })[0];
+  if (!found) return { ok: true };
+  if (who && found.o.who !== who) return { error: '내 녹음만 지울 수 있어요.' };
+  try { DriveApp.getFileById(found.o.fileId).setTrashed(true); } catch (e) {}
   t.sh.deleteRow(found.row);
   return { ok: true };
 }

@@ -11,6 +11,7 @@ const S = {
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
   videos:   { label:'연습영상', sort:'date', desc:true, drive:true, fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url']] },
   staging:  { label:'동선·대본', custom:true, fields:[] },
+  practice: { label:'대사 연습', custom:true, fields:[] },
   cast:     { label:'캐스팅', sort:'no', fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['all','전 팀 공통 (팀 구분 없을 때)','text'],['note','비고','text']] },
   shows:    { label:'공연일정', sort:'date', table:true, fields:[['date','날짜','date'],['time','시간','time'],['venue','장소','text'],['note','메모','text']] },
   info:     { label:'정보·링크', sort:'label', drive:true, table:true, fields:[['label','항목','text'],['value','내용','text'],['url','링크','url']] },
@@ -18,6 +19,7 @@ const S = {
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 5; // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';
@@ -83,8 +85,8 @@ function renderHome() {
 
   $('#scoreMeta').textContent = `${of('score').length}곡`;
   $('#videoMeta').textContent = `${of('videos').length}개 · 날짜별 아카이브`;
-  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['◫','동선 · 대본','10기 정리본 v3','staging'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
-  $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
+  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
+  $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1&&idx.length%2?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
 
   $('#venue').textContent = st.venue || '연습실 이름';
   $('#venue').classList.toggle('blank', !st.venue);
@@ -141,8 +143,24 @@ function body(sec, list) {
   return (up.length ? RENDER.schedule(up) : '<div class="empty">남은 일정이 없어요.</div>') +
     (past.length ? `<details class="past-box"><summary>지난 일정 ${past.length}개</summary>${RENDER.schedule(past)}</details>` : '');
 }
+const EMBED = {
+  staging: () => `
+    <div class="page-hd"><h1>동선·대본<small>10기 정리본 v3 (연습대본 기준)</small></h1>
+      <a class="pbtn l" href="staging.html" target="_blank" rel="noopener">↗ 새 창으로 크게 보기</a></div>
+    <p class="blank" style="font-size:12.5px;margin:6px 0 0">여기서 고친 내용은 내 브라우저에만 저장돼요. 모두에게 반영하려면 편집기에서 HTML로 저장한 파일을 저장소의 staging.html로 바꿔 올려주세요.</p>
+    <iframe class="staging" data-sec="staging" src="staging.html?v=${STAGING_V}" title="동선·대본 정리본"></iframe>`,
+  practice: () => `
+    <div class="page-hd"><h1>대사 연습<small>정리본 대본으로 상대역과 맞춰보기</small></h1>
+      <a class="pbtn l" href="practice.html" target="_blank" rel="noopener">↗ 새 창으로 크게 보기</a></div>
+    <p class="blank" style="font-size:12.5px;margin:6px 0 0">마이크·녹음은 새 창에서 더 잘 돼요. 위장(ESC)은 연습 화면을 한 번 누른 뒤에 동작해요.</p>
+    <iframe class="staging" data-sec="practice" src="practice.html?v=${PRACTICE_V}" title="대사 연습 파트너" allow="microphone; autoplay; display-capture"></iframe>`
+};
+function renderEmbed(sec) {
+  if ($(`#page iframe[data-sec="${sec}"]`)) return;  // 이미 열려 있으면 다시 그리지 않아요 (보던 위치 유지)
+  $('#page').innerHTML = EMBED[sec]();
+}
 function renderStaging() {
-  if ($('#page iframe.staging')) return;  // 이미 열려 있으면 다시 그리지 않아요 (보던 위치 유지)
+  if ($('#page iframe.staging')) return;
   $('#page').innerHTML = `
     <div class="page-hd"><h1>동선·대본<small>10기 정리본 v3 (연습대본 기준)</small></h1>
       <a class="pbtn l" href="staging.html" target="_blank" rel="noopener">↗ 새 창으로 크게 보기</a></div>
@@ -150,7 +168,7 @@ function renderStaging() {
     <iframe class="staging" src="staging.html?v=${STAGING_V}" title="동선·대본 정리본"></iframe>`;
 }
 function renderPage(sec) {
-  if (S[sec].custom) return renderStaging();
+  if (S[sec].custom) return renderEmbed(sec);
   const s = S[sec], list = sorted(sec);
   const extra = sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '';
   const priv = '';

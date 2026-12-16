@@ -25,7 +25,7 @@ header .wrap{display:flex;align-items:center;gap:10px;height:56px}
 .brand small{font:500 12px "Noto Sans KR",sans-serif;color:var(--mute);letter-spacing:0;margin-left:4px}
 .lock{border:1px solid var(--line);background:var(--card);border-radius:20px;padding:7px 12px;font-size:12px;display:flex;gap:6px;align-items:center}
 .lock.on{background:var(--goldbg);border-color:var(--goldline)}
-nav.tabs{margin:12px auto 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#eeedf0;border:1px solid var(--line);border-radius:14px;padding:5px}
+nav.tabs{margin:12px auto 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;background:#eeedf0;border:1px solid var(--line);border-radius:14px;padding:5px}
 nav.tabs button{border:0;background:none;padding:9px 4px;border-radius:10px;font-size:13px;color:var(--mute)}
 nav.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);font-weight:500;box-shadow:0 1px 3px #0001}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
@@ -71,7 +71,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
 .venue>div{flex:1}.venue b{display:block;font-size:14px}.venue small{font-size:12px;color:var(--mute)}
 .chip{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12px;background:var(--card)}
 .chip.g{background:var(--goldbg);border-color:var(--goldline)}
-@media(max-width:600px){.dday,.duo,.grid{grid-template-columns:1fr}.dday div{border-left:0;border-top:1px solid var(--line)}.dday div:first-child{border-top:0}.grid .item{border-left:0!important;border-top:1px solid var(--line)!important}.grid .item:first-child{border-top:0!important}}
+@media(max-width:600px){nav.tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.dday,.duo,.grid{grid-template-columns:1fr}.dday div{border-left:0;border-top:1px solid var(--line)}.dday div:first-child{border-top:0}.grid .item{border-left:0!important;border-top:1px solid var(--line)!important}.grid .item:first-child{border-top:0!important}}
 
 /* section pages */
 .page-hd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:20px}
@@ -180,7 +180,7 @@ textarea{min-height:80px;resize:vertical}
 
 <dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
 
-<script src="config.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="config.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
