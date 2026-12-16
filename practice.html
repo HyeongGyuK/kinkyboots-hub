@@ -1002,14 +1002,14 @@ function setPaused(p, noRun) {
   else if (!noRun && !el('turn').classList.contains('on')) run();
 }
 async function run() {
-  const my = ++flow.token;
+  const my = ++flow.token; flow._firstStep = true;
   flow.running = true;
   el('turn').classList.remove('on');
   while (flow.idx < flow.lines.length) {
     if (flow.paused || panic.on || my !== flow.token) return;
     const L = flow.lines[flow.idx];
     if (L.scene !== flow.scene) { flow.scene = L.scene; addMsg('scene', L.scene); }
-    const seg = flow.segs.find(x => x.start === flow.idx && !x.noTrack);
+    const seg = segAt(flow.segs, flow.idx, flow._firstStep); flow._firstStep = false;
     const smode = seg && CLOUD ? songModeFor(seg, flow.lines, el('songMode').value) : 'tts';
     if (seg && smode !== 'tts') {
       const chat = el('chat'); let first = null;
@@ -1545,13 +1545,33 @@ async function playSong(seg, mode, lines, mount, isStopped) {
   st.textContent = (t.kind === 'mr' ? '🎼 MR' : '🎧 AR') + ' 재생 중';
   card.querySelector('[data-skip]').onclick = () => { seg._skip = true; if (audioNow) audioNow.stop(); };
   seg._skip = false;
-  const end = await playAudio(url, { start: seg._pos || 0, onTime: (c, d) => { if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } } });
+  const onTime = (c, d) => { if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } };
+  let end = await playAudio(url, { start: seg._pos || 0, onTime });
+  if (end.failed && !seg._skip && !isStopped()) {
+    // 휴대폰이 자동 재생을 막았어요 → 한 번 눌러주면 재생돼요
+    st.textContent = '🔇 휴대폰이 자동 재생을 막았어요';
+    const go = document.createElement('button'); go.className = 'clipbtn'; go.textContent = '▶ 눌러서 노래 재생';
+    card.querySelector('.srow').insertBefore(go, card.querySelector('[data-skip]'));
+    const tapped = await new Promise(r => {
+      go.onclick = () => { const a = audioEl(); a.src = url; a.play().catch(() => {}); r(true); };
+      card.querySelector('[data-skip]').onclick = () => { seg._skip = true; r(false); };
+      const iv = setInterval(() => { if (isStopped()) { clearInterval(iv); r(null); } }, 400);
+    });
+    go.remove();
+    if (tapped === null) return null;
+    if (tapped) { card.querySelector('[data-skip]').onclick = () => { seg._skip = true; if (audioNow) audioNow.stop(); }; end = await playAudio(url, { start: seg._pos || 0, onTime }); }
+    if (end.failed && !seg._skip) { st.textContent = '⚠️ 재생하지 못해서 가사로 넘어가요'; return false; }
+  }
   if (seg._skip) { seg._pos = 0; st.textContent = '⏭ 넘겼어요'; return true; }
   if (isStopped()) { seg._pos = end?.ended ? 0 : (end?.pos || 0); st.textContent = '⏸ 멈춤 — 이어서 재생해요'; return null; }
   seg._pos = 0; bar.style.width = '100%'; st.textContent = '✅ 노래 끝';
   return true;
 }
 // 이 구간을 어떻게 할지: 설정값 auto → 내 파트가 있으면 MR, 없으면 AR
+// 이 줄에서 시작하는 노래 구간. 재생을 막 시작했을 때는 노래 중간이어도 그 노래를 처음부터 틀어요
+function segAt(segs, idx, first) {
+  return (segs || []).find(x => !x.noTrack && (x.start === idx || (first && x.start < idx && idx <= x.end)));
+}
 function songModeFor(seg, lines, pref) {
   if (pref !== 'auto') return pref;
   return lines.slice(seg.start, seg.end + 1).some(isMine) ? 'mr' : 'ar';
@@ -1645,17 +1665,33 @@ function listenUI() {
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let audioNow = null;
+// 아이폰은 버튼을 누른 순간에 한 번 재생된 오디오만 나중에 스스로 재생할 수 있어요.
+// 그래서 오디오 하나를 버튼 누를 때 풀어두고(unlockAudio) 모든 재생에 다시 써요.
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let sharedAudio = null;
+function audioEl() { if (!sharedAudio) { sharedAudio = new Audio(); sharedAudio.preload = 'auto'; sharedAudio.setAttribute('playsinline', ''); } return sharedAudio; }
+function unlockAudio() {
+  const a = audioEl();
+  if (audioNow || a._unlocked) return;
+  try { a.src = SILENT; const p = a.play(); if (p) p.then(() => { a._unlocked = true; if (a.src === SILENT) a.pause(); }).catch(() => {}); } catch (e) {}
+}
+document.addEventListener('click', e => { if (e.target.closest('button')) unlockAudio(); }, true);
+document.addEventListener('touchend', e => { if (e.target.closest('button')) unlockAudio(); }, true);
 function playAudio(url, opts = {}) {
   return new Promise(res => {
     if (audioNow) audioNow.stop();
-    const a = new Audio(url);
-    let fin = false, ended = false;
-    const done = () => { if (fin) return; fin = true; a.ontimeupdate = null; if (audioNow && audioNow.a === a) audioNow = null; res({ pos: a.currentTime || 0, ended }); };
+    const a = audioEl();
+    let fin = false, ended = false, failed = false;
+    const off = () => { a.onended = a.onerror = a.ontimeupdate = a.onloadedmetadata = null; };
+    const done = () => { if (fin) return; fin = true; const pos = a.currentTime || 0; off(); if (audioNow && audioNow.a === a) audioNow = null; res({ pos, ended, failed }); };
     audioNow = { a, stop: () => { try { a.pause(); } catch (e) {} done(); } };
-    a.onended = () => { ended = true; done(); }; a.onerror = done;
+    a.onended = () => { ended = true; done(); };
+    a.onerror = () => { failed = true; done(); };
     if (opts.onTime) a.ontimeupdate = () => opts.onTime(a.currentTime, a.duration);
-    if (opts.start) a.addEventListener('loadedmetadata', () => { try { a.currentTime = opts.start; } catch (e) {} }, { once: true });
-    a.play().catch(done);
+    a.onloadedmetadata = () => { if (opts.start) { try { a.currentTime = opts.start; } catch (e) {} } };
+    a.src = url;
+    const p = a.play();
+    if (p) p.catch(e => { if (e && e.name === 'AbortError') return; failed = true; done(); });
   });
 }
 async function playLine(L, my) {
@@ -1685,10 +1721,11 @@ async function listenPlay() {
   }
   lis.playing = true; wakeOn(); listenUI();
   const my = ++lis.token;
+  let firstStep = true;
   while (lis.idx < lis.lines.length) {
     if (my !== lis.token || !lis.playing || panic.on) return;
     listenUI();
-    const seg = lis.segs.find(x => x.start === lis.idx && !x.noTrack);
+    const seg = segAt(lis.segs, lis.idx, firstStep); firstStep = false;
     const sm = seg && CLOUD ? songModeFor(seg, lis.lines, el('lSong').value) : 'tts';
     if (seg && sm === 'skip') { lis.idx = seg.end + 1; continue; }
     if (seg && sm !== 'tts') {
