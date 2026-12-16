@@ -1174,26 +1174,42 @@ const CLOUD = (window.HUB_CONFIG && window.HUB_CONFIG.scriptUrl) || '';
 // 대사 열쇠: 말하는 글자만. 말이 없는 줄(예: "……(놀란다.)")은 지문 글자로
 const tkey = t => norm(t) || String(t).replace(/[^0-9a-zA-Z가-힣]/g, '').toLowerCase().slice(0, 80) || 'x';
 const me = { name: store.get('myName', ''), team: store.get('myTeam', '') };
+// IndexedDB 열기: 버전을 강제로 올리지 않아요(예전 탭이 열려 있으면 업그레이드가 막혀 멈추기 때문).
+// 필요한 저장소가 없을 때만 올리고, 막히면 3초 뒤 포기해서 화면이 멈추지 않게 해요.
+function idbOpen(name, stores) {
+  return new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('no idb'));
+    let done = false;
+    const fin = (f, v) => { if (!done) { done = true; clearTimeout(tm); f(v); } };
+    const tm = setTimeout(() => fin(rej, new Error('idb blocked')), 3500);
+    const go = ver => {
+      const r = ver ? indexedDB.open(name, ver) : indexedDB.open(name);
+      r.onupgradeneeded = () => { const db = r.result; stores.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: s === 'clips' ? 'key' : 'id' }); }); };
+      r.onsuccess = () => {
+        const db = r.result;
+        if (stores.some(s => !db.objectStoreNames.contains(s))) { const v = db.version + 1; db.close(); return go(v); }
+        db.onversionchange = () => db.close();  // 새 버전이 열리려 하면 비켜줘요
+        fin(res, db);
+      };
+      r.onerror = () => fin(rej, r.error);
+      r.onblocked = () => {};  // 다른 탭이 닫히길 기다리되, 위의 3.5초 제한으로 멈추지 않아요
+    };
+    go();
+  });
+}
 const vault = {
-  db: null,
+  db: null, tdb: null,
   key: L => `${String(L.role).trim()}|${tkey(L.text)}`,
   open() {
     if (this.db) return Promise.resolve(this.db);
-    return new Promise((res, rej) => {
-      if (!window.indexedDB) return rej(new Error('no idb'));
-      const r = indexedDB.open('kb-voice', 3);
-      r.onupgradeneeded = () => {
-        const db = r.result;
-        if (!db.objectStoreNames.contains('clips')) db.createObjectStore('clips', { keyPath: 'key' });
-        if (!db.objectStoreNames.contains('cloud')) db.createObjectStore('cloud', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
-      };
-      r.onsuccess = () => { this.db = r.result; res(this.db); };
-      r.onerror = () => rej(r.error);
-    });
+    return idbOpen('kb-voice', ['clips', 'cloud']).then(db => { this.db = db; db.addEventListener('close', () => { this.db = null; }); return db; });
+  },
+  openTracks() {
+    if (this.tdb) return Promise.resolve(this.tdb);
+    return idbOpen('kb-tracks', ['tracks']).then(db => { this.tdb = db; return db; });
   },
   async tx(name, mode, fn) {
-    const db = await this.open();
+    const db = await (name === 'tracks' ? this.openTracks() : this.open());
     return new Promise((res, rej) => {
       const t = db.transaction(name, mode), st = t.objectStore(name);
       let out; const req = fn(st);
@@ -1355,7 +1371,7 @@ async function vaultRefresh() {
       : '아직 이 기기에 보관된 녹음이 없어요. 녹음을 켜고 연습하면 내 대사가 여기에 쌓여요.';
     el('vaultExport').disabled = !vaultCache.length;
     if (el('vaultBox').open) vaultRender();
-  } catch (e) { el('vaultStat').textContent = '이 브라우저에서는 기기 안에 보관할 수 없어요.'; }
+  } catch (e) { el('vaultStat').textContent = /blocked/.test(e && e.message) ? '⚠️ 다른 탭이나 창에 예전 버전 허브가 열려 있어요. 그 탭을 닫고 이 페이지를 새로고침해 주세요.' : '이 브라우저에서는 기기 안에 보관할 수 없어요.'; }
   cloudStat();
 }
 function vaultRender() {
