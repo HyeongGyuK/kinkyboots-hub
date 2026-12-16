@@ -7,6 +7,7 @@
  *
  * 대사 연습 녹음은 이 계정의 구글 드라이브 "킹키부츠 녹음" 폴더에 저장되고,
  * 목록은 이 시트의 "녹음" 탭에 쌓여요. 처음 한 번은 편집기에서 setupVoice 를 실행해서 권한을 승인해 주세요.
+ * AR·MR 음원은 드라이브의 "킹키부츠 음원" 폴더(안에 AR 폴더, MR 폴더)에 두면 대사 연습에서 틀 수 있어요.
  */
 
 // 사이트 탭 이름 → 시트 탭 이름
@@ -24,6 +25,8 @@ function doGet(e) {
   const p = e.parameter || {};
   if (p.action === 'voiceList') return out_(voiceList_());
   if (p.action === 'voiceGet') return out_(voiceGet_(p.id));
+  if (p.action === 'tracks') return out_(trackList_(p.fresh === '1'));
+  if (p.action === 'trackGet') return out_(trackGet_(p.id));
   return out_(listAll_());
 }
 
@@ -224,4 +227,58 @@ function voiceDelete_(key, who) {
   try { DriveApp.getFileById(found.o.fileId).setTrashed(true); } catch (e) {}
   t.sh.deleteRow(found.row);
   return { ok: true };
+}
+
+// ---------- AR · MR 음원 (구글 드라이브 "킹키부츠 음원" 폴더) ----------
+const TRACK_FOLDER = '킹키부츠 음원';
+
+function trackFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('TRACK_FOLDER_ID');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const it = DriveApp.getFoldersByName(TRACK_FOLDER);
+  if (!it.hasNext()) return null;
+  const f = it.next();
+  props.setProperty('TRACK_FOLDER_ID', f.getId());
+  return f;
+}
+
+// 폴더·파일 이름에 mr / ar 이 있으면 그걸로 구분해요 (예: "킹키mr", "TalkFile_킹키ar")
+function trackKind_(path) {
+  if (/(^|[^a-z])mr([^a-z]|$)/i.test(path)) return 'mr';
+  if (/(^|[^a-z])ar([^a-z]|$)/i.test(path)) return 'ar';
+  return '';
+}
+
+function trackList_(fresh) {
+  const cache = CacheService.getScriptCache();
+  if (!fresh) { const c = cache.get('tracks'); if (c) return JSON.parse(c); }
+  const root = trackFolder_();
+  if (!root) return { tracks: [], error: '드라이브에 "' + TRACK_FOLDER + '" 폴더가 없어요.' };
+  const out = [];
+  (function walk(folder, path, depth) {
+    const files = folder.getFiles();
+    while (files.hasNext()) {
+      const f = files.next();
+      const name = f.getName();
+      if (!/\.(mp3|m4a|wav|aac|ogg)$/i.test(name) && !/^audio\//.test(f.getMimeType())) continue;
+      out.push({ id: f.getId(), name: name, folder: path, size: f.getSize(), kind: trackKind_(path + '/' + name) });
+    }
+    if (depth > 3) return;
+    const subs = folder.getFolders();
+    while (subs.hasNext()) { const sub = subs.next(); walk(sub, path ? path + '/' + sub.getName() : sub.getName(), depth + 1); }
+  })(root, '', 0);
+  const res = { tracks: out };
+  try { cache.put('tracks', JSON.stringify(res), 600); } catch (e) {}
+  return res;
+}
+
+// "킹키부츠 음원" 폴더 안의 파일만 내보내요.
+function trackGet_(id) {
+  let list = trackList_(false).tracks;
+  if (!list.some(function (t) { return t.id === id; })) list = trackList_(true).tracks;
+  const t = list.filter(function (x) { return x.id === id; })[0];
+  if (!t) return { error: '음원을 찾지 못했어요.' };
+  const blob = DriveApp.getFileById(id).getBlob();
+  return { mime: blob.getContentType() || 'audio/mpeg', name: t.name, data: Utilities.base64Encode(blob.getBytes()) };
 }

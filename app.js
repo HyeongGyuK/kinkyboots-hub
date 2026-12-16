@@ -19,7 +19,7 @@ const S = {
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
-const PRACTICE_V = 5; // practice.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 6; // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';

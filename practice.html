@@ -117,6 +117,12 @@ label.ck input{width:18px;height:18px;flex:none}
 .vitem .clipbtn{flex:none}
 .vitem small{display:block}
 #vaultList li{background:var(--card);border-color:var(--line)}
+.songcard{align-self:stretch;max-width:none;background:#f3e8ff;border:1px solid #d8c2ff;color:#3b1d6e}
+.songcard .sbar{height:6px;background:#e4d4ff;border-radius:6px;overflow:hidden;margin:8px 0}
+.songcard .sbar i{display:block;height:100%;width:0;background:#7c3aed;transition:width .4s}
+.songcard .srow{display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:13px}
+body.stealth .songcard{background:#2a2340;border-color:#4c3a7a;color:#e2d6ff}
+#lSongBox .songcard{margin-top:8px}
 .clipbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:3px 8px;font-size:12px;margin-left:6px}
 .lnow{font-size:17px;line-height:1.6;min-height:56px;white-space:pre-wrap}
 .lnow .who{display:block;font-size:12.5px;font-weight:700;color:var(--mute)}
@@ -238,6 +244,16 @@ body.stealth .kpis div,body.stealth .misslist li{background:#1c2128;border-color
         </select>
         <p class="hint" id="recModeHint"></p>
       </div>
+      <div style="margin-top:6px" id="songModeRow">
+        <label for="songMode" style="font-size:13.5px;font-weight:500">🎵 노래 구간</label>
+        <select id="songMode" style="margin-top:4px">
+          <option value="auto">내 파트가 있으면 MR(따라 부르기), 없으면 AR(듣기) — 추천</option>
+          <option value="mr">🎼 항상 MR 틀고 따라 부르기</option>
+          <option value="ar">🎧 항상 AR 듣기</option>
+          <option value="tts">🔊 가사 읽어주기</option>
+          <option value="skip">⏭ 노래는 건너뛰기</option>
+        </select>
+      </div>
       <div class="slider" style="margin-top:8px">⏩ 기본 속도 <input type="range" id="rate" min="0.7" max="2" step="0.1" value="1.2"> <b id="rateVal">1.2x</b></div>
       <div class="slider" style="margin-top:4px">🎯 통과 기준 <input type="range" id="pass" min="60" max="100" step="5" value="85"> <b id="passVal">85%</b></div>
       <p class="hint" id="recHint">아이폰은 녹음 중에 🎤 음성 입력이 잘 안 될 수 있어요. 그럴 땐 키보드로 입력하세요.</p>
@@ -264,6 +280,20 @@ body.stealth .kpis div,body.stealth .misslist li{background:#1c2128;border-color
         <div class="row" style="margin:8px 0"><input type="text" id="vaultSearch" placeholder="대사나 배역으로 찾기" style="flex:1"></div>
         <ul class="misslist" id="vaultList" style="max-height:360px;overflow:auto"></ul>
       </details>
+    </div>
+
+    <div class="card" id="musicCard">
+      <h2><span class="n">7</span>음원 (AR · MR)</h2>
+      <div class="stat" id="musicStat" style="margin:0 0 8px">불러오는 중…</div>
+      <div class="row">
+        <button class="btn l" id="musicAll">📥 이 기기에 모두 받아두기</button>
+        <button class="btn l" id="musicRefresh">🔄 목록 새로고침</button>
+      </div>
+      <details id="musicBox" style="margin-top:10px">
+        <summary style="cursor:pointer;font-size:14px">🎵 곡 목록 · 바로 듣기</summary>
+        <ul class="misslist" id="musicList" style="margin-top:8px"></ul>
+      </details>
+      <p class="hint">한 번 들은 음원은 이 기기에 저장돼서 다음부터는 데이터를 쓰지 않아요. 와이파이에서 "모두 받아두기"를 해두면 편해요.</p>
     </div>
   </section>
 
@@ -354,6 +384,15 @@ body.stealth .kpis div,body.stealth .misslist li{background:#1c2128;border-color
             <option value="tab">💻 탭 오디오 녹음 (PC 크롬, 가장 깨끗)</option>
           </select></label>
       </div>
+      <label style="font-size:13px;display:block;margin-top:6px" id="lSongRow">노래 구간은
+        <select id="lSong" style="margin-top:4px">
+          <option value="ar">🎧 AR로 듣기</option>
+          <option value="auto">내 파트가 있으면 MR, 없으면 AR</option>
+          <option value="mr">🎼 MR로 듣기 (따라 부르기)</option>
+          <option value="tts">🔊 가사 읽어주기</option>
+          <option value="skip">⏭ 건너뛰기</option>
+        </select></label>
+      <div id="lSongBox"></div>
       <label class="ck"><input type="checkbox" id="lAction"> 🎬 지문도 읽어주기</label>
       <label class="ck" id="lTeamRow"><input type="checkbox" id="lTeamVoice" checked> 👥 상대 대사를 팀원 녹음으로 (드라이브에 있으면)</label>
       <p class="hint" id="lHint">휴대폰은 화면이 꺼지면 멈춰요. 듣는 동안 화면이 꺼지지 않게 해둘게요.</p>
@@ -445,6 +484,7 @@ function stagingToScript(html) {
     (tab.blocks || []).forEach(bl => (bl.lines || []).forEach(l => {
       if (l.role) out.push(`${htmlToText(l.role)}: ${htmlToText(l.text)}`);
       else if (l.type === 'direction') out.push(`(${htmlToText(l.text)})`);
+      else if (l.type === 'box') { const t = htmlToText(l.text); if (/^🎵?\s*SONG/i.test(t)) out.push(t.replace(/^🎵\s*/, '').replace(/\s*\(대본[^)]*\)\s*$/, '')); }
     }));
   });
   return { text: out.join('\n'), title: st.meta ? `${st.meta.title || ''} ${st.meta.version || ''}`.trim() : '' };
@@ -584,7 +624,7 @@ function saveSettings() {
   Object.assign(settings, {
     tts: el('optTts').checked, alert: el('optAlert').checked, song: el('optSong').checked, action: el('optAction').checked,
     autoMic: el('optAutoMic').checked, recMode: el('recMode').value,
-    lMine: el('lMine').value, lAction: el('lAction').checked, lRec: el('lRec').value, teamVoice: el('optTeamVoice').checked, lTeamVoice: el('lTeamVoice').checked,
+    lMine: el('lMine').value, lAction: el('lAction').checked, lRec: el('lRec').value, teamVoice: el('optTeamVoice').checked, lTeamVoice: el('lTeamVoice').checked, songMode: el('songMode').value, lSong: el('lSong').value,
     rate: +el('rate').value, pass: +el('pass').value, hide: el('hideMode').value, group: el('groupMine').checked
   });
   store.set('settings', settings);
@@ -595,6 +635,8 @@ function loadSettingsUI() {
   el('rate').value = settings.rate; el('pass').value = settings.pass;
   el('lMine').value = settings.lMine; el('lAction').checked = settings.lAction;
   el('optTeamVoice').checked = settings.teamVoice !== false; el('lTeamVoice').checked = settings.lTeamVoice !== false;
+  el('songMode').value = settings.songMode || 'auto'; el('lSong').value = settings.lSong || 'ar';
+  if (!CLOUD) { el('songModeRow').classList.add('hidden'); el('lSongRow').classList.add('hidden'); }
   if (!CLOUD) { el('teamVoiceRow').classList.add('hidden'); el('lTeamRow').classList.add('hidden'); el('optTeamVoice').checked = false; el('lTeamVoice').checked = false; }
   const canTab = !!navigator.mediaDevices?.getDisplayMedia && !/iPhone|iPad|Android/i.test(navigator.userAgent);
   if (!canTab) { el('recMode').querySelector('[value=tab]').remove(); el('lRec').querySelector('[value=tab]').remove(); }
@@ -934,7 +976,7 @@ function micStart() {
 
 // ───────────────────────── 연습 진행 ─────────────────────────
 const live = { tts: true, alert: true, rate: 1.2 };
-const flow = { lines: [], idx: 0, paused: false, token: 0, running: false, started: 0, turnStart: 0, results: [], log: [], hintLevel: 0, scene: '' };
+const flow = { segs: [], lines: [], idx: 0, paused: false, token: 0, running: false, started: 0, turnStart: 0, results: [], log: [], hintLevel: 0, scene: '' };
 const panic = { on: false };
 
 function addMsg(kind, text, role, extraHtml) {
@@ -967,6 +1009,27 @@ async function run() {
     if (flow.paused || panic.on || my !== flow.token) return;
     const L = flow.lines[flow.idx];
     if (L.scene !== flow.scene) { flow.scene = L.scene; addMsg('scene', L.scene); }
+    const seg = flow.segs.find(x => x.start === flow.idx && !x.noTrack);
+    const smode = seg && CLOUD ? songModeFor(seg, flow.lines, el('songMode').value) : 'tts';
+    if (seg && smode !== 'tts') {
+      const chat = el('chat'); let first = null;
+      for (let k = seg.start; k <= seg.end; k++) {     // 가사를 한 번에 보여줘요
+        const S = flow.lines[k]; if (S._shown) continue; S._shown = true;
+        const m = S.type === 'dialogue' ? addMsg(isMine(S) ? 'me' : 'partner', S.text, S.role) : addMsg(S.type === 'song' ? 'song' : 'action', S.text);
+        if (S.sung) m.classList.add('m-song');
+        if (!first) first = m;
+      }
+      let ok = true;
+      if (smode !== 'skip') ok = await playSong(seg, smode, flow.lines, c => {
+        if (seg._card) seg._card.remove(); seg._card = c;
+        const anchor = first && first.isConnected ? first : chat.querySelector(`.msg:nth-last-child(${seg.end - seg.start + 1})`);
+        chat.insertBefore(c, anchor && anchor.isConnected ? anchor : null);
+        c.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, () => flow.paused || panic.on || my !== flow.token);
+      if (ok === null || flow.paused || panic.on || my !== flow.token) return;
+      if (ok) { flow.idx = seg.end + 1; updateProgress(); continue; }
+      seg.noTrack = true;   // 음원이 없으면 한 줄씩 원래대로
+    }
     if (isMine(L) && !norm(L.text)) {   // 말 없이 동작만 하는 내 차례
       if (!L._shown) { L._shown = true; addMsg('me', L.text, L.role, '<span class="fb">🎬 동작만 해요</span>'); }
       await new Promise(r => setTimeout(r, 900));
@@ -1055,6 +1118,7 @@ async function start(lines, label) {
   syncLive();
   flow.lines.forEach(l => { if (l._clip && ![...blobUrls.values()].includes(l._clip)) URL.revokeObjectURL(l._clip); });
   flow.lines = lines.map(l => ({ ...l, _shown: false, _clip: null }));
+  flow.segs = songSegments(flow.lines);
   Object.assign(flow, { idx: 0, paused: false, results: [], log: [], started: Date.now(), scene: '' });
   el('chat').innerHTML = '';
   el('pScene').textContent = label; el('pRoles').textContent = '내 배역: ' + myRoles.join(', ');
@@ -1117,11 +1181,12 @@ const vault = {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((res, rej) => {
       if (!window.indexedDB) return rej(new Error('no idb'));
-      const r = indexedDB.open('kb-voice', 2);
+      const r = indexedDB.open('kb-voice', 3);
       r.onupgradeneeded = () => {
         const db = r.result;
         if (!db.objectStoreNames.contains('clips')) db.createObjectStore('clips', { keyPath: 'key' });
         if (!db.objectStoreNames.contains('cloud')) db.createObjectStore('cloud', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
       };
       r.onsuccess = () => { this.db = r.result; res(this.db); };
       r.onerror = () => rej(r.error);
@@ -1142,7 +1207,9 @@ const vault = {
   all() { return this.tx('clips', 'readonly', st => st.getAll()); },
   keys() { return this.tx('clips', 'readonly', st => st.getAllKeys()); },
   cget(id) { return this.tx('cloud', 'readonly', st => st.get(id)); },
-  cput(rec) { return this.tx('cloud', 'readwrite', st => st.put(rec)); }
+  cput(rec) { return this.tx('cloud', 'readwrite', st => st.put(rec)); },
+  tget(id) { return this.tx('tracks', 'readonly', st => st.get(id)); },
+  tput(rec) { return this.tx('tracks', 'readwrite', st => st.put(rec)); }
 };
 const blobUrls = new Map(); // 열쇠 → object URL (중복 생성 방지)
 function urlFor(rec) {
@@ -1342,12 +1409,194 @@ function setMe(name, team) {
   if (me.name) { cloud.voices(true).then(() => cloudStat()); syncUp(); }
 }
 
+// ───────────────────────── AR · MR 음원 ─────────────────────────
+// 대본의 SONG 표시 → 곡 번호. 번호는 AR·MR 파일 이름 앞 번호와 같아요 (예: "4. Land of Lola.mp3")
+const SONGS = [
+  [13, /soliloquy.*reprise|reprise.*soliloquy/i, "CHARLIE'S SOLILOQUY (REPRISE)"],
+  [1, /price\s*and\s*son|세상\s*가장\s*아름다운|most\s*beautiful/i, 'PRICE AND SON · 세상 가장 아름다운 것'],
+  [3, /take\s*what\s*you\s*got/i, 'TAKE WHAT YOU GOT'],
+  [4, /land\s*of\s*lola/i, 'LAND OF LOLA'],
+  [5, /soliloquy/i, "CHARLIE'S SOLILOQUY"],
+  [6, /step\s*one/i, 'STEP ONE'],
+  [7, /sex\s*is\s*in\s*the\s*heel/i, 'SEX IS IN THE HEEL'],
+  [8, /wrong\s*guys/i, 'THE HISTORY OF WRONG GUYS'],
+  [9, /father.?s?\s*son/i, "NOT MY FATHER'S SON"],
+  [10, /everybody\s*say\s*yeah/i, 'EVERYBODY SAY YEAH'],
+  [11, /what\s*a\s*woman\s*wants/i, 'WHAT A WOMAN WANTS'],
+  [12, /in\s*this\s*corner/i, 'IN THIS CORNER'],
+  [14, /soul\s*of\s*a\s*man/i, 'SOUL OF A MAN'],
+  [15, /hold\s*me\s*in\s*your\s*heart/i, 'HOLD ME IN YOUR HEART'],
+  [16, /raise\s*you\s*up|just\s*be/i, 'RAISE YOU UP / JUST BE']
+];
+const songOf = text => { for (const [n, re] of SONGS) if (re.test(text)) return n; return 0; };
+const songTitle = n => (SONGS.find(s => s[0] === n) || [, , `${n}번 곡`])[2];
+// 노래 구간: SONG 표시(장면 제목이나 SONG 줄)부터 그 안의 마지막 노래(♪) 줄까지. 같은 곡이 이어지면 합쳐요.
+function songSegments(lines) {
+  const segs = []; let cur = null;
+  const close = () => {
+    if (cur && cur.end >= cur.start) {
+      const prev = segs[segs.length - 1];
+      if (prev && prev.num === cur.num && cur.start - prev.end <= 14) { prev.end = cur.end; prev.title += ' · ' + cur.title; }
+      else segs.push(cur);
+    }
+    cur = null;
+  };
+  lines.forEach((L, i) => {
+    const sceneStart = i === 0 || L.scene !== lines[i - 1].scene;
+    const marker = L.type === 'song' ? L.text : (sceneStart && /SONG/i.test(L.scene) ? L.scene : null);
+    if (marker !== null) {
+      close();
+      const n = songOf(marker);
+      cur = n ? { start: i, end: -1, num: n, title: marker.replace(/^SCENE\s*/i, '').replace(/^🎵\s*/, '') } : null;
+      return;
+    }
+    if (sceneStart) close();
+    if (cur && L.type === 'dialogue' && L.sung) cur.end = i;
+  });
+  close();
+  return segs;
+}
+
+const music = {
+  list: null, ok: null, err: '',
+  async tracks(force) {
+    if (!CLOUD) return [];
+    if (this.list && !force) return this.list;
+    try {
+      const j = await fetch(CLOUD + '?action=tracks' + (force ? '&fresh=1' : '')).then(r => r.json());
+      this.list = j.tracks || []; this.err = j.error || ''; this.ok = !j.error;
+    } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요.'; this.list = this.list || []; }
+    return this.list;
+  },
+  // 곡 번호 → { ar, mr } (8-1 같은 나눠진 파일은 parts 로)
+  async byNum() {
+    const out = {};
+    (await this.tracks()).forEach(t => {
+      const m = t.name.match(/^\s*(\d+)(?:\s*-\s*(\d+))?\s*[.)_ -]/);
+      if (!m || !t.kind) return;
+      const n = +m[1], o = out[n] || (out[n] = { ar: null, mr: null, parts: [] });
+      const start = (t.name.match(/(\d+)\s*초\s*부터/) || [])[1];
+      const tr = { ...t, note: start ? `노래는 ${start}초부터 시작해요` : '' };
+      if (m[2]) o.parts.push(tr); else if (!o[t.kind]) o[t.kind] = tr;
+    });
+    Object.values(out).forEach(o => { ['ar', 'mr'].forEach(k => { if (!o[k]) o[k] = o.parts.find(p => p.kind === k && /-\s*1\b/.test(p.name)) || null; }); });
+    return out;
+  },
+  urls: new Map(),
+  async cached(id) { try { return !!(await vault.tget(id)); } catch (e) { return false; } },
+  // 기기에 있으면 바로, 없으면 드라이브에서 받아서 저장
+  async url(t, onProgress) {
+    if (this.urls.has(t.id)) return this.urls.get(t.id);
+    let blob = null;
+    try { const c = await vault.tget(t.id); if (c?.blob) blob = c.blob; } catch (e) {}
+    if (!blob) {
+      const r = await fetch(CLOUD + '?action=trackGet&id=' + encodeURIComponent(t.id));
+      let text = '';
+      if (r.body && r.body.getReader) {
+        const rd = r.body.getReader(), dec = new TextDecoder(); let got = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; got += value.length; text += dec.decode(value, { stream: true }); onProgress && onProgress(got * 0.75, t.size); }
+        text += dec.decode();
+      } else text = await r.text();
+      const j = JSON.parse(text);
+      if (j.error) throw new Error(j.error);
+      blob = new Blob([unb64(j.data)], { type: j.mime || 'audio/mpeg' });
+      vault.tput({ id: t.id, name: t.name, blob, at: Date.now() }).catch(() => {});
+    }
+    const u = URL.createObjectURL(blob); this.urls.set(t.id, u); return u;
+  }
+};
+const mb = n => (n / 1048576).toFixed(1) + 'MB';
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// 노래 구간 재생: 가사를 한 번에 띄우고 AR/MR을 틀어요. 끝까지 듣거나 "노래 넘기기"를 누르면 true.
+// opts: { mode:'ar'|'mr', box:(카드 넣을 곳 함수), isStopped:()=>bool, lines, seg }
+async function playSong(seg, mode, lines, mount, isStopped) {
+  const set = (await music.byNum())[seg.num];
+  const t = set && (set[mode] || set[mode === 'mr' ? 'ar' : 'mr']);
+  const card = document.createElement('div');
+  card.className = 'msg songcard';
+  const mineIn = lines.slice(seg.start, seg.end + 1).some(isMine);
+  card.innerHTML = `<b>🎵 ${esc(seg.title)}</b><div class="sbar"><i></i></div>
+    <div class="srow"><span class="st">${t ? (t.kind === 'mr' ? '🎼 MR' : '🎧 AR') + ' 준비 중…' : '이 곡 음원이 드라이브에 없어요'}</span>
+    <button class="clipbtn" data-skip>⏭ 노래 넘기기</button></div>${mineIn && t?.kind === 'mr' ? '<div class="hint" style="margin:4px 0 0">🎤 내 파트는 파란색이에요. MR에 맞춰 불러보세요.</div>' : ''}${t?.note ? `<div class="hint" style="margin:4px 0 0">${esc(t.note)}</div>` : ''}`;
+  mount(card);
+  if (!t) { card.querySelector('.st').textContent += ' · 가사만 보여드릴게요'; return false; }
+  const st = card.querySelector('.st'), bar = card.querySelector('.sbar i');
+  let url;
+  try { url = await music.url(t, (got, total) => { st.textContent = `⬇ 음원 받는 중 ${mb(got)}${total ? ' / ' + mb(total) : ''}`; }); }
+  catch (e) { st.textContent = '⚠️ 음원을 받지 못했어요: ' + (e.message || ''); return false; }
+  if (isStopped()) return null;
+  st.textContent = (t.kind === 'mr' ? '🎼 MR' : '🎧 AR') + ' 재생 중';
+  card.querySelector('[data-skip]').onclick = () => { seg._skip = true; if (audioNow) audioNow.stop(); };
+  seg._skip = false;
+  const end = await playAudio(url, { start: seg._pos || 0, onTime: (c, d) => { if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } } });
+  if (seg._skip) { seg._pos = 0; st.textContent = '⏭ 넘겼어요'; return true; }
+  if (isStopped()) { seg._pos = end?.ended ? 0 : (end?.pos || 0); st.textContent = '⏸ 멈춤 — 이어서 재생해요'; return null; }
+  seg._pos = 0; bar.style.width = '100%'; st.textContent = '✅ 노래 끝';
+  return true;
+}
+// 이 구간을 어떻게 할지: 설정값 auto → 내 파트가 있으면 MR, 없으면 AR
+function songModeFor(seg, lines, pref) {
+  if (pref !== 'auto') return pref;
+  return lines.slice(seg.start, seg.end + 1).some(isMine) ? 'mr' : 'ar';
+}
+
+// ── 음원 보관함 카드 ──
+async function renderMusic(force) {
+  const box = el('musicList'), stat = el('musicStat');
+  if (!CLOUD) { stat.innerHTML = 'AR·MR 음원은 <b>킹키부츠 허브</b>에서 열었을 때 쓸 수 있어요.'; box.innerHTML = ''; return; }
+  stat.textContent = '음원 목록을 불러오는 중…';
+  await music.tracks(force);
+  if (!music.ok) { stat.innerHTML = '⚠️ ' + esc(music.err || '음원 목록을 불러오지 못했어요.') + ' <span class="blank">(드라이브에 "킹키부츠 음원" 폴더를 만들고 AR·MR 폴더를 넣어주세요)</span>'; box.innerHTML = ''; return; }
+  const by = await music.byNum();
+  const nums = [...new Set([...SONGS.map(s => s[0]), ...Object.keys(by).map(Number)])].sort((a, b) => a - b);
+  const ar = music.list.filter(t => t.kind === 'ar').length, mr = music.list.filter(t => t.kind === 'mr').length;
+  const total = music.list.reduce((s, t) => s + (t.size || 0), 0);
+  stat.innerHTML = `☁️ 구글 드라이브 "킹키부츠 음원" · AR <b>${ar}</b>곡 · MR <b>${mr}</b>곡 · 전체 ${mb(total)}`;
+  const rows = [];
+  for (const n of nums) {
+    const o = by[n] || {};
+    const btn = (t, label) => t ? `<button class="clipbtn" data-track="${esc(t.id)}" data-kind="${t.kind}">▶ ${label}</button>` : `<span class="blank" style="font-size:12px;margin-left:6px">${label} 없음</span>`;
+    const cachedA = o.ar && await music.cached(o.ar.id), cachedM = o.mr && await music.cached(o.mr.id);
+    rows.push(`<li class="vitem"><div class="t"><small>${n}번${(cachedA || cachedM) ? ' · 📱 기기에 저장됨' : ''}${o.mr?.note ? ' · ' + esc(o.mr.note) : ''}</small>${esc(songTitle(n))}</div>${btn(o.ar, 'AR')}${btn(o.mr, 'MR')}</li>`);
+    (o.parts || []).forEach(p => rows.push(`<li class="vitem"><div class="t"><small>${n}번 나눠진 ${p.kind.toUpperCase()}</small>${esc(p.name.replace(/\.\w+$/, ''))}</div><button class="clipbtn" data-track="${esc(p.id)}" data-kind="${p.kind}">▶</button></li>`));
+  }
+  box.innerHTML = rows.join('');
+}
+async function previewTrack(id, btn) {
+  if (audioNow && btn.dataset.playing) { audioNow.stop(); return; }
+  const t = (music.list || []).find(x => x.id === id); if (!t) return;
+  const label = btn.textContent;
+  try {
+    const url = await music.url(t, (g, tot) => { btn.textContent = `⬇ ${mb(g)}`; });
+    document.querySelectorAll('[data-track][data-playing]').forEach(b => { delete b.dataset.playing; });
+    btn.dataset.playing = 1; btn.textContent = '⏹ 정지';
+    await playAudio(url);
+  } catch (e) { toast('음원을 받지 못했어요: ' + (e.message || '')); }
+  delete btn.dataset.playing; btn.textContent = label;
+  renderMusicCachedMarks();
+}
+function renderMusicCachedMarks() { /* 다음에 목록을 열 때 저장 표시가 갱신돼요 */ }
+async function cacheAllTracks() {
+  const b = el('musicAll'); b.disabled = true;
+  const list = (await music.tracks()).filter(t => t.kind);
+  let i = 0;
+  for (const t of list) {
+    i++;
+    if (await music.cached(t.id)) continue;
+    try { await music.url(t, g => { b.textContent = `⬇ ${i}/${list.length} · ${mb(g)}`; }); } catch (e) {}
+  }
+  b.disabled = false; b.textContent = '📥 이 기기에 모두 받아두기';
+  renderMusic();
+}
+
 // ───────────────────────── 듣기 모드 ─────────────────────────
-const lis = { lines: [], idx: 0, playing: false, token: 0, repeat: false, wake: null, audio: null, from: 'setup', recording: false };
+const lis = { segs: [], lines: [], idx: 0, playing: false, token: 0, repeat: false, wake: null, audio: null, from: 'setup', recording: false };
 const lineKind = L => L.type === 'dialogue' ? (isMine(L) ? 'me' : 'partner') : L.type === 'song' ? 'song' : 'action';
 function openListen(lines, label, from) {
   stopListen();
   lis.lines = lines; lis.idx = 0; lis.from = from; lis.repeat = false;
+  lis.segs = songSegments(lines); el('lSongBox').innerHTML = '';
   el('lTitle').textContent = label;
   if (!lines.some(l => l._clip) && el('lMine').value === 'rec') el('lMine').value = 'tts';
   el('lRepeat').classList.remove('on');
@@ -1380,14 +1629,16 @@ function listenUI() {
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let audioNow = null;
-function playAudio(url) {
+function playAudio(url, opts = {}) {
   return new Promise(res => {
     if (audioNow) audioNow.stop();
     const a = new Audio(url);
-    let fin = false;
-    const done = () => { if (fin) return; fin = true; if (audioNow && audioNow.a === a) audioNow = null; res(); };
+    let fin = false, ended = false;
+    const done = () => { if (fin) return; fin = true; a.ontimeupdate = null; if (audioNow && audioNow.a === a) audioNow = null; res({ pos: a.currentTime || 0, ended }); };
     audioNow = { a, stop: () => { try { a.pause(); } catch (e) {} done(); } };
-    a.onended = done; a.onerror = done;
+    a.onended = () => { ended = true; done(); }; a.onerror = done;
+    if (opts.onTime) a.ontimeupdate = () => opts.onTime(a.currentTime, a.duration);
+    if (opts.start) a.addEventListener('loadedmetadata', () => { try { a.currentTime = opts.start; } catch (e) {} }, { once: true });
     a.play().catch(done);
   });
 }
@@ -1421,6 +1672,18 @@ async function listenPlay() {
   while (lis.idx < lis.lines.length) {
     if (my !== lis.token || !lis.playing || panic.on) return;
     listenUI();
+    const seg = lis.segs.find(x => x.start === lis.idx && !x.noTrack);
+    const sm = seg && CLOUD ? songModeFor(seg, lis.lines, el('lSong').value) : 'tts';
+    if (seg && sm === 'skip') { lis.idx = seg.end + 1; continue; }
+    if (seg && sm !== 'tts') {
+      el('lList').querySelectorAll('.cur').forEach(x => x.classList.remove('cur'));
+      for (let k = seg.start; k <= seg.end; k++) el('lList').querySelector(`[data-i="${k}"]`)?.classList.add('cur');
+      el('lList').querySelector(`[data-i="${seg.start}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const ok = await playSong(seg, sm, lis.lines, c => { el('lSongBox').innerHTML = ''; el('lSongBox').appendChild(c); }, () => my !== lis.token || !lis.playing || panic.on);
+      if (ok === null || my !== lis.token || !lis.playing || panic.on) return;
+      if (ok) { el('lSongBox').innerHTML = ''; lis.idx = seg.end + 1; continue; }
+      seg.noTrack = true;
+    }
     await playLine(lis.lines[lis.idx], my);
     if (my !== lis.token || !lis.playing || panic.on) return;
     lis.idx++;
@@ -1505,7 +1768,7 @@ el('myRoles').addEventListener('change', e => setMyRoles(e.target.value.split(',
 el('groupMine').addEventListener('change', () => { saveSettings(); renderScenes(); renderVoices(); });
 el('scene').addEventListener('change', () => { store.set('scene', el('scene').value); renderVoices(); });
 el('optAction').addEventListener('change', () => { saveSettings(); renderVoices(); });
-['optTts', 'optAlert', 'optSong', 'optAutoMic', 'hideMode', 'lAction', 'lRec', 'optTeamVoice', 'lTeamVoice'].forEach(id => el(id).addEventListener('change', saveSettings));
+['optTts', 'optAlert', 'optSong', 'optAutoMic', 'hideMode', 'lAction', 'lRec', 'optTeamVoice', 'lTeamVoice', 'songMode', 'lSong'].forEach(id => el(id).addEventListener('change', saveSettings));
 el('recMode').addEventListener('change', () => { recModeHint(); saveSettings(); });
 el('lMine').addEventListener('change', () => { saveSettings(); listenUI(); });
 el('listenBtn').onclick = async () => {
@@ -1525,6 +1788,9 @@ el('listenReportBtn').onclick = async () => {
 };
 el('myName').addEventListener('change', () => setMe(el('myName').value, el('myTeam').value));
 el('myTeam').addEventListener('change', () => setMe(el('myName').value, el('myTeam').value));
+el('musicList').addEventListener('click', e => { const b = e.target.closest('[data-track]'); if (b) previewTrack(b.dataset.track, b); });
+el('musicAll').onclick = () => cacheAllTracks();
+el('musicRefresh').onclick = () => renderMusic(true);
 el('vaultExport').onclick = () => vaultExport().catch(() => toast('묶음을 만들지 못했어요.'));
 el('vaultImport').onclick = () => el('vaultFile').click();
 el('vaultFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) vaultImport(f); };
@@ -1609,6 +1875,7 @@ setStealth(store.get('stealth', false));
 el('myName').value = me.name; el('myTeam').value = me.team;
 vaultRefresh();
 if (CLOUD) cloud.voices().then(() => { cloudStat(); syncUp(); });
+renderMusic();
 el('script').value = store.get('script', '');
 onScriptChange();
 if (!el('script').value && location.protocol.startsWith('http')) {
