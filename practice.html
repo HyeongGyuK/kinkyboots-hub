@@ -120,6 +120,11 @@ label.ck input{width:18px;height:18px;flex:none}
 .songcard{align-self:stretch;max-width:none;background:#f3e8ff;border:1px solid #d8c2ff;color:#3b1d6e}
 .songcard .sbar{height:6px;background:#e4d4ff;border-radius:6px;overflow:hidden;margin:8px 0}
 .songcard .sbar i{display:block;height:100%;width:0;background:#7c3aed;transition:width .4s}
+.msg.now{outline:3px solid #7c3aed !important;outline-offset:1px;box-shadow:0 0 0 6px rgba(124,58,237,.15)}
+.msg.inSong{opacity:.55}.msg.inSong.now{opacity:1}
+.songcard .tap{display:block;width:100%;margin-top:8px;padding:14px;border:0;border-radius:12px;background:#7c3aed;color:#fff;font-size:16px;font-weight:700;text-align:left}
+.songcard .tap small{display:block;font-weight:400;opacity:.85;font-size:12px;margin-bottom:2px}
+.songcard .synrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:12px}
 .songcard .srow{display:flex;align-items:center;gap:8px;justify-content:space-between;font-size:13px}
 body.stealth .songcard{background:#2a2340;border-color:#4c3a7a;color:#e2d6ff}
 #lSongBox .songcard{margin-top:8px}
@@ -1017,10 +1022,11 @@ async function run() {
         const S = flow.lines[k]; if (S._shown) continue; S._shown = true;
         const m = S.type === 'dialogue' ? addMsg(isMine(S) ? 'me' : 'partner', S.text, S.role) : addMsg(S.type === 'song' ? 'song' : 'action', S.text);
         if (S.sung) m.classList.add('m-song');
+        S._msg = m;
         if (!first) first = m;
       }
       let ok = true;
-      if (smode !== 'skip') ok = await playSong(seg, smode, flow.lines, c => {
+      if (smode !== 'skip') ok = await playSong(seg, smode, flow.lines, k => flow.lines[k]?._msg, c => {
         if (seg._card) seg._card.remove(); seg._card = c;
         const anchor = first && first.isConnected ? first : chat.querySelector(`.msg:nth-last-child(${seg.end - seg.start + 1})`);
         chat.insertBefore(c, anchor && anchor.isConnected ? anchor : null);
@@ -1526,7 +1532,134 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 
 // 노래 구간 재생: 가사를 한 번에 띄우고 AR/MR을 틀어요. 끝까지 듣거나 "노래 넘기기"를 누르면 true.
 // opts: { mode:'ar'|'mr', box:(카드 넣을 곳 함수), isStopped:()=>bool, lines, seg }
-async function playSong(seg, mode, lines, mount, isStopped) {
+// ── 가사 싱크: 음원 시간 ↔ 가사 줄 ──
+// 정확한 싱크는 누군가 "🎯 싱크 맞추기"로 한 번 탭해 두면 드라이브 시트("싱크" 탭)에 저장돼 모두가 써요.
+// 싱크가 없으면 가사 길이로 대략 나눠서 따라가요.
+const syncs = {
+  list: null, at: 0,
+  local() { return store.get('syncLocal', {}) || {}; },
+  async all(force) {
+    if (!CLOUD) return [];
+    if (!force && this.list && Date.now() - this.at < 300000) return this.list;
+    try { const j = await fetch(CLOUD + '?action=syncList').then(r => r.json()); if (j.error) throw 0; this.list = j.syncs || []; this.at = Date.now(); }
+    catch (e) { if (!this.list) this.list = []; }
+    return this.list;
+  },
+  async get(trackId, segKey) {
+    const k = trackId + '|' + segKey;
+    const cl = (await this.all()).find(x => x.key === k);
+    const lo = this.local()[k];
+    if (lo && (!cl || lo.at > cl.at)) return lo;
+    return cl || null;
+  },
+  async save(trackId, segKey, times) {
+    const k = trackId + '|' + segKey, rec = { key: k, trackId, segKey, times, who: me.name || '', at: Date.now() };
+    const lo = this.local(); lo[k] = rec; store.set('syncLocal', lo);
+    if (!CLOUD) return false;
+    try {
+      const j = await fetch(CLOUD, { method: 'POST', body: JSON.stringify({ action: 'syncSave', trackId, segKey, times, who: me.name || '' }) }).then(r => r.json());
+      if (j.error) throw new Error(j.error);
+      this.at = 0; return true;
+    } catch (e) { return false; }
+  }
+};
+// 구간 안에서 싱크를 맞출 줄들 (대사·가사만, 지문 제외)
+const syncLinesOf = (seg, lines) => { const a = []; for (let k = seg.start; k <= seg.end; k++) if (lines[k]?.type === 'dialogue') a.push(k); return a; };
+const segKeyOf = (seg, lines, sl) => `${seg.num}|${sl.length}|${tkey(lines[sl[0]]?.text || '').slice(0, 30)}|${tkey(lines[sl[sl.length - 1]]?.text || '').slice(0, 30)}`;
+function estimateTimes(sl, lines, dur, t) {
+  const lead = t?.note ? (parseInt(t.note.match(/\d+/)?.[0]) || 0) : Math.min(12, dur * 0.05);
+  const span = Math.max(5, dur - lead - Math.min(10, dur * 0.04));
+  const w = sl.map(k => { const L = lines[k]; const n = Math.max(4, norm(L.text).length); return L.sung ? n : n * 0.45; });
+  const tot = w.reduce((a, b) => a + b, 0) || 1;
+  let acc = lead; return sl.map((k, i) => { const r = [i, acc]; acc += w[i] / tot * span; return r; });
+}
+function lyricFollow(seg, lines, t, card, elFor) {
+  const sl = syncLinesOf(seg, lines), segKey = segKeyOf(seg, lines, sl);
+  const get = k => { try { return elFor && elFor(k); } catch (e) { return null; } };
+  for (let k = seg.start; k <= seg.end; k++) get(k)?.classList.add('inSong');
+  let times = null, exact = null, cur = -1, dur = 0, a = null, tap = null;
+  const row = document.createElement('div'); row.className = 'synrow';
+  row.innerHTML = `<span class="sy">가사 위치 확인 중…</span><button class="clipbtn" data-sync>🎯 싱크 맞추기</button>`;
+  card.appendChild(row);
+  const sy = row.querySelector('.sy');
+  const label = () => { sy.innerHTML = exact ? `✅ 가사 싱크${exact.who ? ' · ' + esc(exact.who) + ' 맞춤' : ''}` : '〰️ 가사 위치는 대략이에요'; row.querySelector('[data-sync]').textContent = exact ? '🎯 다시 맞추기' : '🎯 싱크 맞추기'; };
+  syncs.get(t.id, segKey).then(x => { if (x && x.times?.length) { exact = x; times = x.times.slice().sort((p, q) => p[1] - q[1]); } label(); });
+  const mark = off => {
+    if (off === cur) return; const prev = sl[cur]; cur = off;
+    if (prev != null) get(prev)?.classList.remove('now');
+    const e = off >= 0 ? get(sl[off]) : null;
+    if (e) { e.classList.add('now'); e.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  };
+  // 일부만 맞춘 싱크는 나머지 줄을 남은 시간에 대략 나눠서 채워요
+  const fill = () => {
+    if (!dur) return times;
+    if (!times) return (times = estimateTimes(sl, lines, dur, t));
+    if (times.length && times.length < sl.length && !times._filled) {
+      const last = times[times.length - 1], rest = sl.slice(last[0] + 1);
+      if (rest.length) {
+        const est = estimateTimes(rest, lines, Math.max(5, dur - last[1]), null).map(([i, s0]) => [last[0] + 1 + i, last[1] + 3 + s0]);
+        times = times.concat(est); times._filled = true;
+      }
+    }
+    return times;
+  };
+  const lineAt = c => { const tt = fill(); if (!tt || !tt.length) return -1; let o = -1; for (const [i, s0] of tt) { if (s0 <= c + 0.05) o = i; else break; } return o; };
+  // 탭해서 맞추기
+  const tapBtn = document.createElement('button'); tapBtn.className = 'tap hidden';
+  const tapRow = document.createElement('div'); tapRow.className = 'synrow hidden';
+  tapRow.innerHTML = `<button class="clipbtn" data-undo>↩ 한 줄 취소</button><button class="clipbtn" data-stop>✖ 그만하기</button><span class="blank">PC는 스페이스바로도 돼요</span>`;
+  card.appendChild(tapBtn); card.appendChild(tapRow);
+  const tapUI = () => {
+    const n = tap.length, L = lines[sl[n]];
+    if (!L) { tapBtn.innerHTML = '<small>다 맞췄어요</small>저장하는 중…'; return; }
+    tapBtn.innerHTML = `<small>👆 이 줄이 시작될 때 누르세요 · ${n + 1}/${sl.length}</small>${esc(L.role)}: ${esc(L.text.replace(/^♪\s*/, '')).slice(0, 60)}`;
+  };
+  const finishTap = async (save) => {
+    if (!tap) return; const got = tap; tap = null; document.removeEventListener('keydown', key, true);
+    tapBtn.classList.add('hidden'); tapRow.classList.add('hidden');
+    if (save && got.length) {
+      sy.textContent = '저장하는 중…';
+      // 일부만 다시 맞췄으면, 예전에 맞춘 뒷부분은 살려둬요
+      if (exact?.times?.length > got.length) exact.times.filter(x => x[0] >= got.length && x[1] > got[got.length - 1][1]).forEach(x => got.push(x));
+      const ok = await syncs.save(t.id, segKey, got);
+      exact = { who: me.name || '', times: got }; times = got.slice();
+      label(); if (!ok) sy.innerHTML += ' <span class="blank">(이 기기에만 저장됨)</span>';
+    } else label();
+  };
+  const doTap = () => {
+    if (!tap || !a) return;
+    tap.push([tap.length, Math.max(0, Math.round((a.currentTime - 0.25) * 100) / 100)]);
+    mark(tap.length - 1);
+    if (tap.length >= sl.length) finishTap(true); else tapUI();
+  };
+  const key = e => { if (tap && (e.code === 'Space' || e.key === ' ')) { e.preventDefault(); doTap(); } };
+  tapBtn.onclick = doTap;
+  tapRow.querySelector('[data-undo]').onclick = () => { if (tap?.length) { tap.pop(); mark(tap.length - 1); tapUI(); } };
+  tapRow.querySelector('[data-stop]').onclick = () => finishTap(false);
+  row.querySelector('[data-sync]').onclick = () => {
+    a = audioNow?.a; if (!a) return;
+    try { a.currentTime = 0; } catch (e) {}
+    tap = []; times = []; mark(-1);
+    tapBtn.classList.remove('hidden'); tapRow.classList.remove('hidden');
+    sy.textContent = '🎯 싱크 맞추는 중 — 처음부터 다시 나와요';
+    document.addEventListener('keydown', key, true); tapUI();
+  };
+  return {
+    time(c, d) {
+      a = audioNow?.a || a;
+      if (d && !dur) dur = d;
+      if (tap) return;
+      mark(lineAt(c));
+    },
+    async done(paused) {
+      if (tap) await finishTap(!paused && tap.length > 0);
+      if (paused) return;
+      if (cur >= 0) get(sl[cur])?.classList.remove('now');
+      for (let k = seg.start; k <= seg.end; k++) get(k)?.classList.remove('inSong');
+    }
+  };
+}
+async function playSong(seg, mode, lines, elFor, mount, isStopped) {
   const set = (await music.byNum())[seg.num];
   const t = set && (set[mode] || set[mode === 'mr' ? 'ar' : 'mr']);
   const card = document.createElement('div');
@@ -1543,9 +1676,10 @@ async function playSong(seg, mode, lines, mount, isStopped) {
   catch (e) { st.textContent = '⚠️ 음원을 받지 못했어요: ' + (e.message || ''); return false; }
   if (isStopped()) return null;
   st.textContent = (t.kind === 'mr' ? '🎼 MR' : '🎧 AR') + ' 재생 중';
+  const follow = lyricFollow(seg, lines, t, card, elFor);
   card.querySelector('[data-skip]').onclick = () => { seg._skip = true; if (audioNow) audioNow.stop(); };
   seg._skip = false;
-  const onTime = (c, d) => { if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } };
+  const onTime = (c, d) => { follow.time(c, d); if (d) { bar.style.width = (c / d * 100) + '%'; st.textContent = `${t.kind === 'mr' ? '🎼 MR' : '🎧 AR'} ${mmss(c)} / ${mmss(d)}`; } };
   let end = await playAudio(url, { start: seg._pos || 0, onTime });
   if (end.failed && !seg._skip && !isStopped()) {
     // 휴대폰이 자동 재생을 막았어요 → 한 번 눌러주면 재생돼요
@@ -1558,13 +1692,13 @@ async function playSong(seg, mode, lines, mount, isStopped) {
       const iv = setInterval(() => { if (isStopped()) { clearInterval(iv); r(null); } }, 400);
     });
     go.remove();
-    if (tapped === null) return null;
+    if (tapped === null) { follow.done(true); return null; }
     if (tapped) { card.querySelector('[data-skip]').onclick = () => { seg._skip = true; if (audioNow) audioNow.stop(); }; end = await playAudio(url, { start: seg._pos || 0, onTime }); }
-    if (end.failed && !seg._skip) { st.textContent = '⚠️ 재생하지 못해서 가사로 넘어가요'; return false; }
+    if (end.failed && !seg._skip) { follow.done(true); st.textContent = '⚠️ 재생하지 못해서 가사로 넘어가요'; return false; }
   }
-  if (seg._skip) { seg._pos = 0; st.textContent = '⏭ 넘겼어요'; return true; }
-  if (isStopped()) { seg._pos = end?.ended ? 0 : (end?.pos || 0); st.textContent = '⏸ 멈춤 — 이어서 재생해요'; return null; }
-  seg._pos = 0; bar.style.width = '100%'; st.textContent = '✅ 노래 끝';
+  if (seg._skip) { follow.done(); seg._pos = 0; st.textContent = '⏭ 넘겼어요'; return true; }
+  if (isStopped()) { follow.done(true); seg._pos = end?.ended ? 0 : (end?.pos || 0); st.textContent = '⏸ 멈춤 — 이어서 재생해요'; return null; }
+  await follow.done(); seg._pos = 0; bar.style.width = '100%'; st.textContent = '✅ 노래 끝';
   return true;
 }
 // 이 구간을 어떻게 할지: 설정값 auto → 내 파트가 있으면 MR, 없으면 AR
@@ -1730,9 +1864,8 @@ async function listenPlay() {
     if (seg && sm === 'skip') { lis.idx = seg.end + 1; continue; }
     if (seg && sm !== 'tts') {
       el('lList').querySelectorAll('.cur').forEach(x => x.classList.remove('cur'));
-      for (let k = seg.start; k <= seg.end; k++) el('lList').querySelector(`[data-i="${k}"]`)?.classList.add('cur');
       el('lList').querySelector(`[data-i="${seg.start}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      const ok = await playSong(seg, sm, lis.lines, c => { el('lSongBox').innerHTML = ''; el('lSongBox').appendChild(c); }, () => my !== lis.token || !lis.playing || panic.on);
+      const ok = await playSong(seg, sm, lis.lines, k => el('lList').querySelector(`[data-i="${k}"]`), c => { el('lSongBox').innerHTML = ''; el('lSongBox').appendChild(c); }, () => my !== lis.token || !lis.playing || panic.on);
       if (ok === null || my !== lis.token || !lis.playing || panic.on) return;
       if (ok) { el('lSongBox').innerHTML = ''; lis.idx = seg.end + 1; continue; }
       seg.noTrack = true;

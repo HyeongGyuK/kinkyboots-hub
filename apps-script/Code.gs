@@ -27,6 +27,7 @@ function doGet(e) {
   if (p.action === 'voiceGet') return out_(voiceGet_(p.id));
   if (p.action === 'tracks') return out_(trackList_(p.fresh === '1'));
   if (p.action === 'trackGet') return out_(trackGet_(p.id));
+  if (p.action === 'syncList') return out_(syncList_());
   return out_(listAll_());
 }
 
@@ -40,6 +41,11 @@ function doPost(e) {
     try { return out_(req.action === 'voiceSave' ? voiceSave_(req) : voiceDelete_(req.key, req.who)); }
     catch (err) { return out_({ error: '드라이브 저장 중 문제가 생겼어요: ' + err.message }); }
     finally { vlock.releaseLock(); }
+  }
+  if (req.action === 'syncSave') {
+    const slock = LockService.getScriptLock();
+    slock.waitLock(20000);
+    try { return out_(syncSave_(req)); } finally { slock.releaseLock(); }
   }
   if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
@@ -281,4 +287,62 @@ function trackGet_(id) {
   if (!t) return { error: '음원을 찾지 못했어요.' };
   const blob = DriveApp.getFileById(id).getBlob();
   return { mime: blob.getContentType() || 'audio/mpeg', name: t.name, data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+
+// ---------- 노래 가사 싱크 ("싱크" 탭) ----------
+// 음원(trackId)마다, 그 노래 구간(segKey)의 각 가사 줄이 몇 초에 시작하는지 저장해요.
+// times = [[줄번호(구간 안에서 0부터), 초], ...]  — 한 사람이 탭해서 맞춰두면 모두가 써요.
+const SYNC_TAB = '싱크';
+const SYNC_HEAD = ['key', 'trackId', 'segKey', 'times', 'who', 'at'];
+
+function syncSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SYNC_TAB);
+  if (!sh) {
+    sh = ss.insertSheet(SYNC_TAB);
+    sh.getRange(1, 1, 1, SYNC_HEAD.length).setValues([SYNC_HEAD]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function syncRows_() {
+  const sh = syncSheet_();
+  const v = sh.getDataRange().getDisplayValues();
+  const head = v[0], rows = [];
+  for (let i = 1; i < v.length; i++) {
+    if (!v[i][0]) continue;
+    const o = {};
+    head.forEach(function (k, j) { o[k] = v[i][j]; });
+    rows.push({ row: i + 1, o: o });
+  }
+  return { sh: sh, rows: rows };
+}
+
+function syncList_() {
+  return {
+    syncs: syncRows_().rows.map(function (r) {
+      let times = [];
+      try { times = JSON.parse(r.o.times); } catch (e) {}
+      return { key: r.o.key, trackId: r.o.trackId, segKey: r.o.segKey, times: times, who: r.o.who, at: Number(r.o.at) || 0 };
+    })
+  };
+}
+
+function syncSave_(q) {
+  if (!q.trackId || !q.segKey || !Array.isArray(q.times)) return { error: '싱크 정보가 부족해요.' };
+  const times = q.times.filter(function (x) { return Array.isArray(x) && x.length === 2 && isFinite(x[0]) && isFinite(x[1]); })
+    .slice(0, 400).map(function (x) { return [Math.round(x[0]), Math.round(x[1] * 100) / 100]; });
+  const json = JSON.stringify(times);
+  if (json.length > 40000) return { error: '싱크가 너무 길어요.' };
+  const key = String(q.trackId).slice(0, 80) + '|' + String(q.segKey).slice(0, 120);
+  const t = syncRows_();
+  const found = t.rows.filter(function (r) { return r.o.key === key; })[0];
+  const line = [key, String(q.trackId).slice(0, 80), String(q.segKey).slice(0, 120), json, String(q.who || '').slice(0, 20), String(Date.now())];
+  const target = found ? found.row : t.sh.getLastRow() + 1;
+  const range = t.sh.getRange(target, 1, 1, line.length);
+  range.setNumberFormat('@');
+  range.setValues([line]);
+  return { ok: true, key: key };
 }
