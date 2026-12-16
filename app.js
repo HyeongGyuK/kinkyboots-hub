@@ -19,17 +19,22 @@ const S = {
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
-const PRACTICE_V = 11; // practice.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 12; // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';
 const API = C.scriptUrl || '';
 try { pw = sessionStorage.getItem('hub-pw') || ''; } catch (e) {}
+// 여러 명이 동시에 저장해서 서버가 바쁘면("잠시 후 다시") 조금 기다렸다 자동으로 다시 보내요
 async function api(body) {
-  const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pw }) });
-  const j = await r.json();
-  if (j.error) throw new Error(j.error);
-  return j;
+  for (let n = 0; ; n++) {
+    let j = null;
+    try { const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pw }) }); j = JSON.parse(await r.text()); }
+    catch (e) { if (e instanceof TypeError || n >= 3) throw e; }   // 응답이 깨졌으면(서버 한도 초과) 다시
+    if (j && !(j.error && j.retry)) { if (j.error) throw new Error(j.error); return j; }
+    if (n >= 3) throw new Error(j?.error || '서버가 바빠요. 잠시 후 다시 시도해 주세요.');
+    await new Promise(r => setTimeout(r, 1200 * 2 ** n + Math.random() * 1000));
+  }
 }
 
 // ---- 날짜 ----
@@ -54,8 +59,11 @@ async function load() {
   if (!API || loading) return render();
   loading = true;
   try {
-    const r = await fetch(API + '?pw=' + encodeURIComponent(pw));
-    const j = await r.json();
+    let j;
+    for (let n = 0; ; n++) {
+      try { j = await (await fetch(API + '?pw=' + encodeURIComponent(pw))).json(); break; }
+      catch (e) { if (n >= 2) throw e; await new Promise(r => setTimeout(r, 1500 * (n + 1) + Math.random() * 1000)); }
+    }
     items = j.items || [];
     try { localStorage.setItem('hub-cache', JSON.stringify(items.filter(i => i.section !== 'private'))); } catch (e) {}
     notice('');

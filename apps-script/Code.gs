@@ -35,30 +35,32 @@ function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out_({ error: '요청 형식이 잘못됐어요.' }); }
   if (req.action === 'login') return out_({ ok: true });
-  if (req.action === 'voiceSave' || req.action === 'voiceDelete') {
-    const vlock = LockService.getScriptLock();
-    vlock.waitLock(25000);
-    try { return out_(req.action === 'voiceSave' ? voiceSave_(req) : voiceDelete_(req.key, req.who)); }
-    catch (err) { return out_({ error: '드라이브 저장 중 문제가 생겼어요: ' + err.message }); }
-    finally { vlock.releaseLock(); }
+  // 녹음 파일 올리기(오래 걸림)는 잠금 없이 하고, 시트에 한 줄 쓸 때만 잠가요
+  if (req.action === 'voiceSave') {
+    let file;
+    try { file = voiceUpload_(req); } catch (err) { return out_({ error: '드라이브 저장 중 문제가 생겼어요: ' + err.message, retry: true }); }
+    if (file.error) return out_(file);
+    return withLock_(function () { return voiceIndex_(req, file); }, function () { try { file.file.setTrashed(true); } catch (e) {} });
   }
-  if (req.action === 'syncSave') {
-    const slock = LockService.getScriptLock();
-    slock.waitLock(20000);
-    try { return out_(syncSave_(req)); } finally { slock.releaseLock(); }
-  }
+  if (req.action === 'voiceDelete') return withLock_(function () { return voiceDelete_(req.key, req.who); });
+  if (req.action === 'syncSave') return withLock_(function () { return syncSave_(req); });
   if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
+  if (!TABS[req.section]) return out_({ error: '알 수 없는 탭이에요.' });
+  return withLock_(function () {
+    if (req.action === 'save') return save_(req.section, req.id, req.data || {});
+    if (req.action === 'delete') return remove_(req.section, req.id);
+    return { error: '알 수 없는 요청이에요.' };
+  });
+}
+
+// 여러 명이 동시에 저장할 때 차례로 처리해요. 너무 오래 기다리면 "잠시 후 다시"를 돌려줘서 화면이 자동으로 다시 시도해요.
+function withLock_(fn, onBusy) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    if (!TABS[req.section]) return out_({ error: '알 수 없는 탭이에요.' });
-    if (req.action === 'save') return out_(save_(req.section, req.id, req.data || {}));
-    if (req.action === 'delete') return out_(remove_(req.section, req.id));
-    return out_({ error: '알 수 없는 요청이에요.' });
-  } finally {
-    lock.releaseLock();
-  }
+  if (!lock.tryLock(25000)) { if (onBusy) onBusy(); return out_({ error: '지금 저장하는 사람이 많아요. 잠시 후 다시 시도해요.', retry: true }); }
+  try { return out_(fn()); }
+  catch (err) { return out_({ error: '저장 중 문제가 생겼어요: ' + err.message, retry: true }); }
+  finally { lock.releaseLock(); }
 }
 
 // ---------- 내부 함수 ----------
@@ -196,7 +198,8 @@ function voiceList_() {
 
 function safeName_(s) { return String(s || '').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 20) || 'x'; }
 
-function voiceSave_(q) {
+// 1단계(잠금 없이): 드라이브에 파일 만들기
+function voiceUpload_(q) {
   if (!q.who || !q.role || !q.textKey || !q.data) return { error: '녹음 정보가 부족해요.' };
   if (String(q.data).length > 10 * 1024 * 1024) return { error: '녹음이 너무 길어요 (한 줄에 7MB까지).' };
   const mime = /^audio\/[\w.+-]+(;.*)?$/.test(q.mime || '') ? q.mime : 'audio/webm';
@@ -205,6 +208,11 @@ function voiceSave_(q) {
   const name = safeName_(q.who) + '_' + safeName_(q.role) + '_' + Utilities.getUuid().slice(0, 8) + '.' + ext;
   const file = voiceFolder_().createFile(Utilities.newBlob(bytes, mime.split(';')[0], name));
   file.setDescription(String(q.text || '').slice(0, 500));
+  return { file: file, mime: mime, size: bytes.length };
+}
+// 2단계(잠금 안에서): "녹음" 탭에 한 줄 쓰기
+function voiceIndex_(q, up) {
+  const file = up.file, mime = up.mime, bytes = { length: up.size };
   const key = [q.who, q.role, q.textKey].join('|');
   const t = voiceRows_();
   const found = t.rows.filter(function (r) { return r.o.key === key; })[0];
@@ -216,6 +224,8 @@ function voiceSave_(q) {
   if (found && found.o.fileId) { try { DriveApp.getFileById(found.o.fileId).setTrashed(true); } catch (e) {} }
   return { ok: true, key: key, id: file.getId() };
 }
+
+function voiceSave_(q) { const up = voiceUpload_(q); return up.error ? up : voiceIndex_(q, up); }
 
 // 목록("녹음" 탭)에 있는 파일만 내보내요. 다른 드라이브 파일은 절대 읽지 않아요.
 function voiceGet_(id) {
@@ -294,7 +304,7 @@ function trackGet_(id) {
 // 음원(trackId)마다, 그 노래 구간(segKey)의 각 가사 줄이 몇 초에 시작하는지 저장해요.
 // times = [[줄번호(구간 안에서 0부터), 초], ...]  — 한 사람이 탭해서 맞춰두면 모두가 써요.
 const SYNC_TAB = '싱크';
-const SYNC_HEAD = ['key', 'trackId', 'segKey', 'times', 'who', 'at'];
+const SYNC_HEAD = ['key', 'trackId', 'segKey', 'times', 'who', 'at', 'prevTimes', 'prevWho'];
 
 function syncSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -303,6 +313,8 @@ function syncSheet_() {
     sh = ss.insertSheet(SYNC_TAB);
     sh.getRange(1, 1, 1, SYNC_HEAD.length).setValues([SYNC_HEAD]);
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < SYNC_HEAD.length) {
+    sh.getRange(1, 1, 1, SYNC_HEAD.length).setValues([SYNC_HEAD]);   // 예전 탭에 "이전 싱크" 칸 추가
   }
   return sh;
 }
@@ -325,7 +337,9 @@ function syncList_() {
     syncs: syncRows_().rows.map(function (r) {
       let times = [];
       try { times = JSON.parse(r.o.times); } catch (e) {}
-      return { key: r.o.key, trackId: r.o.trackId, segKey: r.o.segKey, times: times, who: r.o.who, at: Number(r.o.at) || 0 };
+      let prev = null;
+      try { prev = r.o.prevTimes ? JSON.parse(r.o.prevTimes) : null; } catch (e) {}
+      return { key: r.o.key, trackId: r.o.trackId, segKey: r.o.segKey, times: times, who: r.o.who, at: Number(r.o.at) || 0, prev: prev, prevWho: r.o.prevWho || '' };
     })
   };
 }
@@ -339,7 +353,10 @@ function syncSave_(q) {
   const key = String(q.trackId).slice(0, 80) + '|' + String(q.segKey).slice(0, 120);
   const t = syncRows_();
   const found = t.rows.filter(function (r) { return r.o.key === key; })[0];
-  const line = [key, String(q.trackId).slice(0, 80), String(q.segKey).slice(0, 120), json, String(q.who || '').slice(0, 20), String(Date.now())];
+  // 덮어쓰기 전 싱크는 "이전 싱크"로 남겨서 되돌릴 수 있게 해요
+  const prevTimes = found && found.o.times !== json ? found.o.times : (found ? found.o.prevTimes || '' : '');
+  const prevWho = found && found.o.times !== json ? found.o.who : (found ? found.o.prevWho || '' : '');
+  const line = [key, String(q.trackId).slice(0, 80), String(q.segKey).slice(0, 120), json, String(q.who || '').slice(0, 20), String(Date.now()), prevTimes, prevWho];
   const target = found ? found.row : t.sh.getLastRow() + 1;
   const range = t.sh.getRange(target, 1, 1, line.length);
   range.setNumberFormat('@');

@@ -1246,13 +1246,29 @@ const b64 = buf => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; 
 const unb64 = str => { const bin = atob(str), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 
 // ── 구글 드라이브 ──
+// 서버(Apps Script) 요청: 바쁘거나 한도에 걸리면 잠깐 기다렸다 다시 해요 (최대 4번)
+// 읽기(GET)는 인터넷 오류도 다시, 저장(POST)은 같은 내용을 다시 보내도 안전한 것만 써요
+async function gasJSON(url, opts, readText) {
+  let last;
+  for (let n = 0; n < 4; n++) {
+    if (n) await new Promise(r => setTimeout(r, 1200 * 2 ** (n - 1) + Math.random() * 1500));
+    let text;
+    try { const r = await fetch(url, opts); text = readText ? await readText(r) : await r.text(); }
+    catch (e) { last = e; continue; }
+    let j; try { j = JSON.parse(text); } catch (e) { last = new Error('서버가 바빠요. 잠시 후 다시 시도해 주세요.'); continue; }
+    if (j && j.error && j.retry) { last = new Error(j.error); continue; }
+    return j;
+  }
+  throw last || new Error('연결 문제');
+}
+const gasPost = body => gasJSON(CLOUD, { method: 'POST', body: JSON.stringify(body) });
 const cloud = {
   list: null, listAt: 0, ok: null,
   async voices(force) {
     if (!CLOUD) return [];
     if (!force && this.list && Date.now() - this.listAt < 60000) return this.list;
     try {
-      const j = await fetch(CLOUD + '?action=voiceList').then(r => r.json());
+      const j = await gasJSON(CLOUD + '?action=voiceList');
       if (j.error) throw new Error(j.error);
       this.list = j.voices || []; this.listAt = Date.now(); this.ok = true;
     } catch (e) { this.ok = false; if (!this.list) this.list = []; }
@@ -1260,7 +1276,7 @@ const cloud = {
   },
   async blob(v) {
     try { const c = await vault.cget(v.id); if (c?.blob) return c.blob; } catch (e) {}
-    const j = await fetch(CLOUD + '?action=voiceGet&id=' + encodeURIComponent(v.id)).then(r => r.json());
+    const j = await gasJSON(CLOUD + '?action=voiceGet&id=' + encodeURIComponent(v.id));
     if (j.error) throw new Error(j.error);
     const b = new Blob([unb64(j.data)], { type: (j.mime || v.mime || 'audio/webm').split(';')[0] });
     vault.cput({ id: v.id, blob: b, at: Date.now() }).catch(() => {});
@@ -1268,12 +1284,12 @@ const cloud = {
   },
   async save(rec) {
     const data = b64(await rec.blob.arrayBuffer());
-    const j = await fetch(CLOUD, { method: 'POST', body: JSON.stringify({ action: 'voiceSave', who: rec.who, team: rec.team, role: rec.role, text: rec.text, textKey: tkey(rec.text), scene: rec.scene, mime: rec.mime || rec.blob.type, at: rec.at, data }) }).then(r => r.json());
+    const j = await gasPost(({ action: 'voiceSave', who: rec.who, team: rec.team, role: rec.role, text: rec.text, textKey: tkey(rec.text), scene: rec.scene, mime: rec.mime || rec.blob.type, at: rec.at, data }));
     if (j.error) throw new Error(j.error);
     this.listAt = 0; return j;
   },
   async del(rec) {
-    const j = await fetch(CLOUD, { method: 'POST', body: JSON.stringify({ action: 'voiceDelete', key: [rec.who, rec.role, tkey(rec.text)].join('|'), who: rec.who }) }).then(r => r.json());
+    const j = await gasPost({ action: 'voiceDelete', key: [rec.who, rec.role, tkey(rec.text)].join('|'), who: rec.who });
     this.listAt = 0;
     if (j.error) throw new Error(j.error);
   }
@@ -1423,14 +1439,38 @@ async function askName() {
     <input type="text" id="mName" placeholder="예: 노주환" maxlength="20" style="margin-bottom:8px">
     <select id="mTeam"><option value="">팀 선택</option><option value="A">A팀</option><option value="B">B팀</option><option value="C">C팀</option><option value="공통">공통 · 팀 없음</option></select>`,
     [{ label: '나중에 (기기에만 보관)' }, { label: '저장', style: '' }]);
-  if (c === 1) setMe($('#mName')?.value || '', $('#mTeam')?.value || '');
+  if (c === 1) { const nm = $('#mName')?.value || '', tm = $('#mTeam')?.value || ''; if (!(await setMe(nm, tm))) return askName(); }
 }
-function setMe(name, team) {
+// 다른 사람이 이미 쓰는 이름이면 확인해요 (같은 이름이면 녹음이 서로 덮어써지기 때문)
+let nameCheck = null;
+function nameOk(name) {
+  name = String(name || '').trim();
+  if (nameCheck && nameCheck.name === name) return nameCheck.p;   // 같은 이름 확인 중이면 창을 또 띄우지 않아요
+  const p = nameOk_(name).finally(() => { setTimeout(() => { if (nameCheck && nameCheck.p === p) nameCheck = null; }, 1500); });
+  nameCheck = { name, p };
+  return p;
+}
+async function nameOk_(name) {
+  if (!CLOUD || !name || name === me.name) return true;
+  const mine = store.get('myNames', []) || [];
+  if (mine.includes(name)) return true;
+  const used = (await cloud.voices(true)).filter(v => v.who === name);
+  if (!used.length) return true;
+  const teams = [...new Set(used.map(v => v.team).filter(Boolean))].map(t => t === '공통' ? '공통' : t + '팀').join(', ');
+  const c = await modal('이미 쓰고 있는 이름이에요', `<p style="margin:0 0 6px"><b>"${esc(name)}"</b> 이름으로 드라이브에 녹음이 <b>${used.length}개</b> 있어요${teams ? ' (' + esc(teams) + ')' : ''}.</p>
+    <p style="margin:0">본인이 맞으면 그대로 쓰세요. <b>다른 사람이라면</b> 같은 배역 녹음이 서로 덮어써지니까 이름을 조금 다르게 해주세요. 예: ${esc(name)}B, ${esc(name)}2</p>`,
+    [{ label: '다른 이름으로 할게요' }, { label: '네, 제 녹음이에요', style: '' }]);
+  return c === 1;
+}
+async function setMe(name, team) {
+  if (!(await nameOk(name))) { el('myName').value = me.name; return false; }
   me.name = String(name).trim().slice(0, 20); me.team = team;
+  if (me.name) { const mine = store.get('myNames', []) || []; if (!mine.includes(me.name)) store.set('myNames', [...mine, me.name].slice(-5)); }
   store.set('myName', me.name); store.set('myTeam', me.team);
   el('myName').value = me.name; el('myTeam').value = me.team;
   vaultRefresh();
   if (me.name) { cloud.voices(true).then(() => cloudStat()); syncUp(); }
+  return true;
 }
 
 // ───────────────────────── AR · MR 음원 ─────────────────────────
@@ -1487,7 +1527,7 @@ const music = {
     if (!CLOUD) return [];
     if (this.list && !force) return this.list;
     try {
-      const j = await fetch(CLOUD + '?action=tracks' + (force ? '&fresh=1' : '')).then(r => r.json());
+      const j = await gasJSON(CLOUD + '?action=tracks' + (force ? '&fresh=1' : ''));
       this.list = j.tracks || []; this.err = j.error || ''; this.ok = !j.error;
     } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요.'; this.list = this.list || []; }
     return this.list;
@@ -1514,14 +1554,13 @@ const music = {
     let blob = null;
     try { const c = await vault.tget(t.id); if (c?.blob) blob = c.blob; } catch (e) {}
     if (!blob) {
-      const r = await fetch(CLOUD + '?action=trackGet&id=' + encodeURIComponent(t.id));
-      let text = '';
-      if (r.body && r.body.getReader) {
+      const j = await gasJSON(CLOUD + '?action=trackGet&id=' + encodeURIComponent(t.id), undefined, async r => {
+        if (!(r.body && r.body.getReader)) return r.text();
+        let text = '';
         const rd = r.body.getReader(), dec = new TextDecoder(); let got = 0;
         for (;;) { const { done, value } = await rd.read(); if (done) break; got += value.length; text += dec.decode(value, { stream: true }); onProgress && onProgress(got * 0.75, t.size); }
-        text += dec.decode();
-      } else text = await r.text();
-      const j = JSON.parse(text);
+        return text + dec.decode();
+      });
       if (j.error) throw new Error(j.error);
       blob = new Blob([unb64(j.data)], { type: j.mime || 'audio/mpeg' });
       vault.tput({ id: t.id, name: t.name, blob, at: Date.now() }).catch(() => {});
@@ -1543,7 +1582,7 @@ const syncs = {
   async all(force) {
     if (!CLOUD) return [];
     if (!force && this.list && Date.now() - this.at < 300000) return this.list;
-    try { const j = await fetch(CLOUD + '?action=syncList').then(r => r.json()); if (j.error) throw 0; this.list = j.syncs || []; this.at = Date.now(); }
+    try { const j = await gasJSON(CLOUD + '?action=syncList'); if (j.error) throw 0; this.list = j.syncs || []; this.at = Date.now(); }
     catch (e) { if (!this.list) this.list = []; }
     return this.list;
   },
@@ -1559,7 +1598,7 @@ const syncs = {
     const lo = this.local(); lo[k] = rec; store.set('syncLocal', lo);
     if (!CLOUD) return false;
     try {
-      const j = await fetch(CLOUD, { method: 'POST', body: JSON.stringify({ action: 'syncSave', trackId, segKey, times, who: me.name || '' }) }).then(r => r.json());
+      const j = await gasPost({ action: 'syncSave', trackId, segKey, times, who: me.name || '' });
       if (j.error) throw new Error(j.error);
       this.at = 0; return true;
     } catch (e) { return false; }
@@ -1581,10 +1620,21 @@ function lyricFollow(seg, lines, t, card, elFor) {
   for (let k = seg.start; k <= seg.end; k++) get(k)?.classList.add('inSong');
   let times = null, exact = null, cur = -1, dur = 0, a = null, tap = null;
   const row = document.createElement('div'); row.className = 'synrow';
-  row.innerHTML = `<span class="sy">가사 위치 확인 중…</span><button class="clipbtn" data-sync>🎯 싱크 맞추기</button>`;
+  row.innerHTML = `<span class="sy">가사 위치 확인 중…</span><button class="clipbtn" data-sync>🎯 싱크 맞추기</button><button class="clipbtn hidden" data-prev>↩ 이전 싱크로</button>`;
   card.appendChild(row);
   const sy = row.querySelector('.sy');
-  const label = () => { sy.innerHTML = exact ? `✅ 가사 싱크${exact.who ? ' · ' + esc(exact.who) + ' 맞춤' : ''}` : '〰️ 가사 위치는 대략이에요'; row.querySelector('[data-sync]').textContent = exact ? '🎯 다시 맞추기' : '🎯 싱크 맞추기'; };
+  const prevBtn = row.querySelector('[data-prev]');
+  prevBtn.onclick = async () => {
+    if (!exact?.prev?.length) return;
+    const c = await modal('이전 싱크로 되돌릴까요?', `<p style="margin:0">지금 싱크(${esc(exact.who || '이름 없음')})를 이전 싱크(${esc(exact.prevWho || '이름 없음')})로 바꿔요. 다시 누르면 또 바꿀 수 있어요.</p>`, [{ label: '취소' }, { label: '되돌리기', style: '' }]);
+    if (c !== 1) return;
+    const back = exact.prev, cur0 = exact;
+    sy.textContent = '되돌리는 중…';
+    const ok = await syncs.save(t.id, segKey, back);
+    exact = { who: cur0.prevWho, times: back, prev: cur0.times, prevWho: cur0.who }; times = back.slice().sort((p, q) => p[1] - q[1]); cur = -2;
+    label(); if (!ok) sy.innerHTML += ' <span class="blank">(이 기기에만 저장됨)</span>';
+  };
+  const label = () => { prevBtn.classList.toggle('hidden', !(exact?.prev?.length) || !!tap); sy.innerHTML = exact ? `✅ 가사 싱크${exact.who ? ' · ' + esc(exact.who) + ' 맞춤' : ''}` : '〰️ 가사 위치는 대략이에요'; row.querySelector('[data-sync]').textContent = exact ? '🎯 다시 맞추기' : '🎯 싱크 맞추기'; };
   syncs.get(t.id, segKey).then(x => { if (x && x.times?.length) { exact = x; times = x.times.slice().sort((p, q) => p[1] - q[1]); } label(); });
   const mark = off => {
     if (off === cur) return; const prev = sl[cur]; cur = off;
@@ -1624,7 +1674,7 @@ function lyricFollow(seg, lines, t, card, elFor) {
       // 일부만 다시 맞췄으면, 예전에 맞춘 뒷부분은 살려둬요
       if (exact?.times?.length > got.length) exact.times.filter(x => x[0] >= got.length && x[1] > got[got.length - 1][1]).forEach(x => got.push(x));
       const ok = await syncs.save(t.id, segKey, got);
-      exact = { who: me.name || '', times: got }; times = got.slice();
+      exact = { who: me.name || '', times: got, prev: exact?.times || null, prevWho: exact?.who || '' }; times = got.slice();
       label(); if (!ok) sy.innerHTML += ' <span class="blank">(이 기기에만 저장됨)</span>';
     } else label();
   };
@@ -1751,14 +1801,19 @@ async function previewTrack(id, btn) {
 function renderMusicCachedMarks() { /* 다음에 목록을 열 때 저장 표시가 갱신돼요 */ }
 async function cacheAllTracks() {
   const b = el('musicAll'); b.disabled = true;
+  // 여러 명이 동시에 누르면 서버가 바빠져서, 사람마다 시작을 몇 초씩 흩어요
+  b.textContent = '⏳ 곧 받기 시작해요…';
+  await new Promise(r => setTimeout(r, 500 + Math.random() * 6000));
   const list = (await music.tracks()).filter(t => t.kind);
-  let i = 0;
+  let i = 0, failed = 0;
   for (const t of list) {
     i++;
     if (await music.cached(t.id)) continue;
-    try { await music.url(t, g => { b.textContent = `⬇ ${i}/${list.length} · ${mb(g)}`; }); } catch (e) {}
+    try { await music.url(t, g => { b.textContent = `⬇ ${i}/${list.length} · ${mb(g)}`; }); } catch (e) { failed++; }
+    await new Promise(r => setTimeout(r, 300 + Math.random() * 700));
   }
   b.disabled = false; b.textContent = '📥 이 기기에 모두 받아두기';
+  if (failed) toast(`${failed}곡은 받지 못했어요. 잠시 후 다시 누르면 남은 곡만 받아요.`);
   renderMusic();
 }
 
@@ -2062,6 +2117,7 @@ if (!SR) { el('micBtn').classList.add('hidden'); el('optAutoMic').closest('label
 if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) { el('recWrap').classList.add('hidden'); el('lRec').closest('label').classList.add('hidden'); }
 setStealth(store.get('stealth', false));
 el('myName').value = me.name; el('myTeam').value = me.team;
+if (me.name && !(store.get('myNames', []) || []).includes(me.name)) store.set('myNames', [...(store.get('myNames', []) || []), me.name]);
 vaultRefresh();
 if (CLOUD) cloud.voices().then(() => { cloudStat(); syncUp(); });
 renderMusic();
