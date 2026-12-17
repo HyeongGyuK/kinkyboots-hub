@@ -1587,7 +1587,7 @@ const music = {
     if (this.list && !force) return this.list;
     try {
       const j = await gasJSON(CLOUD + '?action=tracks' + (force ? '&fresh=1' : ''));
-      this.list = j.tracks || []; this.err = j.error || ''; this.ok = !j.error;
+      this.list = (j.tracks || []).filter(t => t.kind !== 'score'); this.err = j.error || ''; this.ok = !j.error;
     } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요.'; this.list = this.list || []; }
     return this.list;
   },

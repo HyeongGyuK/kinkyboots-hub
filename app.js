@@ -19,7 +19,8 @@ const S = {
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
-const PRACTICE_V = 14; // practice.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 15;
+const MUSIC_V = 1;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';
@@ -91,7 +92,7 @@ function renderHome() {
       <div class="acts"><a class="btn" href="#score">▶ 넘버 재생</a><a class="btn w" href="#schedule">일정 열기 →</a></div>
     </div>`;
 
-  $('#scoreMeta').textContent = `${of('score').length}곡`;
+  $('#scoreMeta').textContent = '15곡 · AR · MR · 악보';
   $('#videoMeta').textContent = `${of('videos').length}개 · 날짜별 아카이브`;
   const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
   $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1&&idx.length%2?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
@@ -175,7 +176,21 @@ function renderStaging() {
     <p class="blank" style="font-size:12.5px;margin:6px 0 0">여기서 고친 내용은 내 브라우저에만 저장돼요. 모두에게 반영하려면 편집기에서 HTML로 저장한 파일을 저장소의 staging.html로 바꿔 올려주세요.</p>
     <iframe class="staging" src="staging.html?v=${STAGING_V}" title="동선·대본 정리본"></iframe>`;
 }
+// 악보·음악: 드라이브의 AR·MR·악보(넘버별) 페이지 + 팀이 올린 링크 목록
+function renderScore() {
+  const list = sorted('score');
+  const links = `<details class="past-box" ${list.length ? '' : 'open'}><summary>📎 팀이 올린 악보·음원 링크 ${list.length}개</summary>
+      <div class="page-hd" style="margin-top:8px">${folderBtn()}${authed ? `<button class="pbtn" data-act="add" data-sec="score">+ 추가</button>` : ''}</div>
+      <div class="list">${list.length ? body('score', list) : '<div class="empty">아직 내용이 없어요.</div>'}</div></details>`;
+  if ($('#page iframe[data-sec="score"]')) { $('#scoreLinks').innerHTML = links; return; }
+  $('#page').innerHTML = `
+    <div class="page-hd"><h1>악보·음악<small>넘버별 AR · MR · 악보</small></h1>
+      <a class="pbtn l" href="music.html" target="_blank" rel="noopener">↗ 새 창으로 크게 보기</a></div>
+    <iframe class="staging" data-sec="score" src="music.html?v=${MUSIC_V}" title="악보·음악" allow="autoplay"></iframe>
+    <div id="scoreLinks">${links}</div>`;
+}
 function renderPage(sec) {
+  if (sec === 'score') return renderScore();
   if (S[sec].custom) return renderEmbed(sec);
   const s = S[sec], list = sorted(sec);
   const extra = sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '';

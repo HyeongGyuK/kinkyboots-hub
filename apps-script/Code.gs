@@ -261,6 +261,7 @@ function trackFolder_() {
 
 // 폴더·파일 이름에 mr / ar 이 있으면 그걸로 구분해요 (예: "킹키mr", "TalkFile_킹키ar")
 function trackKind_(path) {
+  if (/\.pdf$/i.test(path)) return 'score';   // 악보
   if (/(^|[^a-z])mr([^a-z]|$)/i.test(path)) return 'mr';
   if (/(^|[^a-z])ar([^a-z]|$)/i.test(path)) return 'ar';
   return '';
@@ -277,7 +278,7 @@ function trackList_(fresh) {
     while (files.hasNext()) {
       const f = files.next();
       const name = f.getName();
-      if (!/\.(mp3|m4a|wav|aac|ogg)$/i.test(name) && !/^audio\//.test(f.getMimeType())) continue;
+      if (!/\.(mp3|m4a|wav|aac|ogg|pdf)$/i.test(name) && !/^audio\//.test(f.getMimeType())) continue;
       out.push({ id: f.getId(), name: name, folder: path, size: f.getSize(), kind: trackKind_(path + '/' + name) });
     }
     if (depth > 3) return;
@@ -289,14 +290,15 @@ function trackList_(fresh) {
   return res;
 }
 
-// "킹키부츠 음원" 폴더 안의 파일만 내보내요.
+// "킹키부츠 음원" 폴더 안의 파일(음원·악보 PDF)만 내보내요.
 function trackGet_(id) {
   let list = trackList_(false).tracks;
   if (!list.some(function (t) { return t.id === id; })) list = trackList_(true).tracks;
   const t = list.filter(function (x) { return x.id === id; })[0];
   if (!t) return { error: '음원을 찾지 못했어요.' };
   const blob = DriveApp.getFileById(id).getBlob();
-  return { mime: blob.getContentType() || 'audio/mpeg', name: t.name, data: Utilities.base64Encode(blob.getBytes()) };
+  const mime = /\.pdf$/i.test(t.name) ? 'application/pdf' : (blob.getContentType() || 'audio/mpeg');
+  return { mime: mime, name: t.name, data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 
@@ -304,7 +306,8 @@ function trackGet_(id) {
 // 음원(trackId)마다, 그 노래 구간(segKey)의 각 가사 줄이 몇 초에 시작하는지 저장해요.
 // times = [[줄번호(구간 안에서 0부터), 초], ...]  — 한 사람이 탭해서 맞춰두면 모두가 써요.
 const SYNC_TAB = '싱크';
-const SYNC_HEAD = ['key', 'trackId', 'segKey', 'times', 'who', 'at', 'prevTimes', 'prevWho'];
+const SYNC_HEAD = ['key', 'trackId', 'segKey', 'times', 'who', 'at', 'prevTimes', 'prevWho', 'history'];
+const SYNC_KEEP = 10;   // 예전 싱크를 몇 개까지 남길지
 
 function syncSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -314,7 +317,7 @@ function syncSheet_() {
     sh.getRange(1, 1, 1, SYNC_HEAD.length).setValues([SYNC_HEAD]);
     sh.setFrozenRows(1);
   } else if (sh.getLastColumn() < SYNC_HEAD.length) {
-    sh.getRange(1, 1, 1, SYNC_HEAD.length).setValues([SYNC_HEAD]);   // 예전 탭에 "이전 싱크" 칸 추가
+    sh.getRange(1, 1, 1, SYNC_HEAD.length).setValues([SYNC_HEAD]);   // 예전 탭에 새 칸(이전 싱크·기록) 추가
   }
   return sh;
 }
@@ -337,9 +340,9 @@ function syncList_() {
     syncs: syncRows_().rows.map(function (r) {
       let times = [];
       try { times = JSON.parse(r.o.times); } catch (e) {}
-      let prev = null;
-      try { prev = r.o.prevTimes ? JSON.parse(r.o.prevTimes) : null; } catch (e) {}
-      return { key: r.o.key, trackId: r.o.trackId, segKey: r.o.segKey, times: times, who: r.o.who, at: Number(r.o.at) || 0, prev: prev, prevWho: r.o.prevWho || '' };
+      const history = syncHistory_(r.o);
+      return { key: r.o.key, trackId: r.o.trackId, segKey: r.o.segKey, times: times, who: r.o.who, at: Number(r.o.at) || 0,
+        prev: history[0] ? history[0].times : null, prevWho: history[0] ? history[0].who : '', history: history };
     })
   };
 }
@@ -353,13 +356,30 @@ function syncSave_(q) {
   const key = String(q.trackId).slice(0, 80) + '|' + String(q.segKey).slice(0, 120);
   const t = syncRows_();
   const found = t.rows.filter(function (r) { return r.o.key === key; })[0];
-  // 덮어쓰기 전 싱크는 "이전 싱크"로 남겨서 되돌릴 수 있게 해요
-  const prevTimes = found && found.o.times !== json ? found.o.times : (found ? found.o.prevTimes || '' : '');
-  const prevWho = found && found.o.times !== json ? found.o.who : (found ? found.o.prevWho || '' : '');
-  const line = [key, String(q.trackId).slice(0, 80), String(q.segKey).slice(0, 120), json, String(q.who || '').slice(0, 20), String(Date.now()), prevTimes, prevWho];
+  // 덮어쓰기 전 싱크는 기록(history)에 남겨서, 나중에 골라서 되돌릴 수 있게 해요 (최근 SYNC_KEEP개)
+  let history = found ? syncHistory_(found.o) : [];
+  if (found && found.o.times && found.o.times !== json) {
+    let cur = []; try { cur = JSON.parse(found.o.times); } catch (e) {}
+    history.unshift({ times: cur, who: found.o.who || '', at: Number(found.o.at) || 0 });
+  }
+  history = history.filter(function (h) { return JSON.stringify(h.times) !== json; });   // 지금 것과 같은 건 빼요
+  const seen = {};
+  history = history.filter(function (h) { const k = JSON.stringify(h.times); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, SYNC_KEEP);
+  let hjson = JSON.stringify(history);
+  while (hjson.length > 45000 && history.length) { history.pop(); hjson = JSON.stringify(history); }
+  const prevTimes = history[0] ? JSON.stringify(history[0].times) : '', prevWho = history[0] ? history[0].who : '';
+  const line = [key, String(q.trackId).slice(0, 80), String(q.segKey).slice(0, 120), json, String(q.who || '').slice(0, 20), String(Date.now()), prevTimes, prevWho, hjson];
   const target = found ? found.row : t.sh.getLastRow() + 1;
   const range = t.sh.getRange(target, 1, 1, line.length);
   range.setNumberFormat('@');
   range.setValues([line]);
   return { ok: true, key: key };
+}
+
+// 기록 칸(history)을 읽어요. 예전 방식(prevTimes 하나만 있음)도 기록 1개로 바꿔서 돌려줘요.
+function syncHistory_(o) {
+  let h = [];
+  try { h = o.history ? JSON.parse(o.history) : []; } catch (e) { h = []; }
+  if (!h.length && o.prevTimes) { try { h = [{ times: JSON.parse(o.prevTimes), who: o.prevWho || '', at: 0 }]; } catch (e) {} }
+  return h.filter(function (x) { return x && Array.isArray(x.times); });
 }
