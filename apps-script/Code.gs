@@ -12,13 +12,14 @@
 
 // 사이트 탭 이름 → 시트 탭 이름
 const TABS = {
-  schedule: '일정', score: '악보·음악', videos: '연습영상', numbers: '넘버맵',
+  schedule: '일정', score: '악보·음악', videos: '연습영상',
   cast: '캐스팅', shows: '공연일정', info: '정보·링크', settings: '기본정보', private: '비공개',
-  notes: '연습노트', showday: '공연당일'
+  notes: '연습노트', showday: '공연당일', feedback: '건의함'
 };
 // 새로 생긴 탭: 시트에 없으면 처음 저장할 때 이 머리글로 만들어요
 const NEW_TAB_HEAD = {
   notes: ['날짜 (date)', '제목 (title)', '내용 (body)', '쓴 사람 (who)', '공지 고정 (pin)', '쓴 시각 (at)'],
+  feedback: ['종류 (kind)', '제목 (title)', '자세히 (body)', '이름 (who)', '기기 (device)', '처리 (status)', '날짜 (date)', '쓴 시각 (at)'],
   showday: ['구분 (kind)', '날짜 (date)', '시간 (time)', '내용 (title)', '배역·담당 (who)', '메모 (note)', '순서 (no)']
 };
 const TRASH_TAB = '휴지통';
@@ -40,6 +41,10 @@ function doGet(e) {
   if (p.action === 'trackGet') return out_(trackGet_(p.id));
   if (p.action === 'syncList') return out_(syncList_());
   if (p.action === 'trash') return out_(trashList_());
+  if (p.action === 'stagingMeta') return out_(stagingMeta_());
+  if (p.action === 'notionSync') return out_(notionSync());
+  if (p.action === 'progress') return out_(progressList_());
+  if (p.action === 'stagingGet') return out_(stagingGet_());
   return out_(listAll_());
 }
 
@@ -57,6 +62,8 @@ function doPost(e) {
   if (req.action === 'voiceDelete') return withLock_(function () { return voiceDelete_(req.key, req.who); });
   if (req.action === 'syncSave') return withLock_(function () { return syncSave_(req); });
   if (req.action === 'restore') return withLock_(function () { return restore_(req.trashId); });
+  if (req.action === 'stagingSave') return withLock_(function () { return stagingSave_(req); });
+  if (req.action === 'progressSave') return withLock_(function () { return progressSave_(req); });
   if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
   if (!TABS[req.section]) return out_({ error: '알 수 없는 탭이에요.' });
@@ -459,4 +466,204 @@ function syncHistory_(o) {
   try { h = o.history ? JSON.parse(o.history) : []; } catch (e) { h = []; }
   if (!h.length && o.prevTimes) { try { h = [{ times: JSON.parse(o.prevTimes), who: o.prevWho || '', at: 0 }]; } catch (e) {} }
   return h.filter(function (x) { return x && Array.isArray(x.times); });
+}
+
+
+// ---------- 동선·대본 정리본: 팀 공유본 ----------
+// 누가 사이트에서 "모두에게 저장"을 누르면, 그 사람의 편집본(JSON)을 드라이브 "킹키부츠 동선 공유" 폴더에 저장해요.
+// 다른 팀원이 허브에서 동선·대본을 열면 더 최신인 공유본으로 열려요. 예전 공유본은 최근 10개까지 남겨요.
+const STAGING_FOLDER = '킹키부츠 동선 공유';
+const STAGING_KEEP = 10;
+function stagingFolder_() {
+  const it = DriveApp.getFoldersByName(STAGING_FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(STAGING_FOLDER);
+}
+function stagingMeta_() {
+  const raw = PropertiesService.getScriptProperties().getProperty('STAGING_META');
+  return { meta: raw ? JSON.parse(raw) : null };
+}
+function stagingGet_() {
+  const m = stagingMeta_().meta;
+  if (!m || !m.fileId) return { meta: null, state: null };
+  const text = DriveApp.getFileById(m.fileId).getBlob().getDataAsString('UTF-8');
+  return { meta: m, state: text };
+}
+function stagingSave_(q) {
+  const text = String(q.state || '');
+  if (text.length < 100) return { error: '저장할 동선 데이터가 없어요.' };
+  if (text.length > 20 * 1024 * 1024) return { error: '동선 데이터가 너무 커요.' };
+  let st; try { st = JSON.parse(text); } catch (e) { return { error: '동선 데이터 형식이 잘못됐어요.' }; }
+  if (!st || !Array.isArray(st.tabs)) return { error: '동선 데이터 형식이 잘못됐어요.' };
+  const folder = stagingFolder_();
+  const stamp = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HHmm');
+  const who = String(q.who || '').slice(0, 20);
+  const file = folder.createFile(Utilities.newBlob(text, 'application/json', '동선 공유본 ' + stamp + (who ? ' ' + who : '') + '.json'));
+  const meta = { fileId: file.getId(), at: Number(st.lastSavedAt) || Date.now(), savedAt: Date.now(), who: who, note: String(q.note || '').slice(0, 100), size: text.length };
+  PropertiesService.getScriptProperties().setProperty('STAGING_META', JSON.stringify(meta));
+  const files = [], fi = folder.getFiles();
+  while (fi.hasNext()) files.push(fi.next());
+  files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  files.slice(STAGING_KEEP).forEach(function (f) { f.setTrashed(true); });
+  return { ok: true, meta: meta };
+}
+
+
+// ---------- 노션 "전체 수업영상" ↔ 사이트 연습영상 ----------
+// 노션: "링크 목록" 아래 날짜 토글(예: 261213 …) 안의 표(제목 | 링크), "바로 재생" 아래 날짜 토글 안의 영상.
+// · 노션 표에 있는 영상 중 사이트에 없는 것 → 사이트(시트 "연습영상")에 추가
+// · 사이트에서 올린 영상 중 노션에 없는 것 → 노션의 같은 날짜 토글 표에 한 줄 + "바로 재생"에 영상 추가 (날짜 토글이 없으면 새로 만들어요)
+// 같은 영상인지는 유튜브 영상 ID(없으면 주소)로 확인해요. 지우거나 고친 건 서로 따라가지 않아요.
+// 설정: README의 "노션 연동" 순서대로 NOTION_TOKEN 을 넣고 setupNotionSync 를 한 번 실행하세요.
+const NOTION_VIDEO_PAGE = 'c2b78c96a60243efaf451c9d2a1848b1';   // 노션 "전체 수업영상" 페이지
+const NOTION_LINK_HEAD = '링크 목록', NOTION_PLAY_HEAD = '바로 재생';
+
+function setupNotionSync() {
+  if (!PropertiesService.getScriptProperties().getProperty('NOTION_TOKEN')) throw new Error('먼저 프로젝트 설정 → 스크립트 속성에 NOTION_TOKEN 을 넣어 주세요.');
+  ScriptApp.getProjectTriggers().forEach(function (tr) { if (tr.getHandlerFunction() === 'notionSync') ScriptApp.deleteTrigger(tr); });
+  ScriptApp.newTrigger('notionSync').timeBased().everyMinutes(5).create();
+  Logger.log(JSON.stringify(notionSync()));
+}
+
+function notion_(method, path, body) {
+  const token = PropertiesService.getScriptProperties().getProperty('NOTION_TOKEN');
+  const res = UrlFetchApp.fetch('https://api.notion.com/v1/' + path, {
+    method: method, muteHttpExceptions: true, contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token, 'Notion-Version': '2022-06-28' },
+    payload: body ? JSON.stringify(body) : undefined
+  });
+  const code = res.getResponseCode(), j = JSON.parse(res.getContentText() || '{}');
+  if (code >= 300) throw new Error('노션 ' + code + ': ' + (j.message || ''));
+  return j;
+}
+function notionChildren_(id) {
+  let out = [], cursor = null;
+  do {
+    const j = notion_('get', 'blocks/' + id + '/children?page_size=100' + (cursor ? '&start_cursor=' + cursor : ''));
+    out = out.concat(j.results || []); cursor = j.has_more ? j.next_cursor : null;
+  } while (cursor);
+  return out;
+}
+const ntext_ = rt => (rt || []).map(function (t) { return t.plain_text != null ? t.plain_text : (t.text && t.text.content) || ''; }).join('');
+const nhref_ = rt => { for (const t of (rt || [])) { const h = t.href || (t.text && t.text.link && t.text.link.url); if (h) return h; } const m = ntext_(rt).match(/https?:\/\/\S+/); return m ? m[0] : ''; };
+const nhead_ = b => { const h = b[b.type]; return /^heading_/.test(b.type) ? ntext_(h.rich_text) : ''; };
+const vkey_ = u => { const m = String(u || '').match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/)([\w-]{11})/); return m ? 'yt:' + m[1] : String(u || '').trim().replace(/[?#].*$/, ''); };
+const ymd6_ = d => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[1].slice(2) + m[2] + m[3] : ''; };
+const d6iso_ = t => { const m = String(t || '').match(/^\s*(\d{2})(\d{2})(\d{2})/); return m ? '20' + m[1] + '-' + m[2] + '-' + m[3] : ''; };
+
+// 노션 페이지 구조 읽기
+function notionRead_() {
+  const top = notionChildren_(NOTION_VIDEO_PAGE);
+  const li = top.findIndex(function (b) { return nhead_(b).indexOf(NOTION_LINK_HEAD) >= 0; });
+  const pi = top.findIndex(function (b) { return nhead_(b).indexOf(NOTION_PLAY_HEAD) >= 0; });
+  if (li < 0) throw new Error('노션 페이지에서 "' + NOTION_LINK_HEAD + '" 제목을 찾지 못했어요.');
+  const toggles = function (from, to) { return top.slice(from + 1, to < 0 ? top.length : to).filter(function (b) { return /^heading_|^toggle$/.test(b.type) && b.has_children; }); };
+  const linkT = toggles(li, pi > li ? pi : -1), playT = pi >= 0 ? toggles(pi, pi < li ? li : -1) : [];
+  const items = [];
+  linkT.forEach(function (tg) {
+    const title = nhead_(tg) || ntext_((tg.toggle || {}).rich_text), date = d6iso_(title);
+    const tables = notionChildren_(tg.id).filter(function (b) { return b.type === 'table'; });
+    tables.forEach(function (tb) {
+      notionChildren_(tb.id).forEach(function (row, i) {
+        const cells = (row.table_row || {}).cells || [];
+        const name = ntext_(cells[0]), url = nhref_(cells[1]) || nhref_(cells[0]);
+        if (!url || (i === 0 && /^제목$/.test(name.trim()))) return;
+        items.push({ date: date, title: name.trim() || ntext_(cells[1]).trim(), url: url, key: vkey_(url), table: tb.id });
+      });
+    });
+  });
+  return { top: top, linkHead: top[li], playHead: pi >= 0 ? top[pi] : null, linkT: linkT, playT: playT, items: items };
+}
+const rt_ = (content, url) => [{ type: 'text', text: url ? { content: content, link: { url: url } } : { content: content } }];
+const row_ = (a, b, url) => ({ object: 'block', type: 'table_row', table_row: { cells: [rt_(a), rt_(b, url)] } });
+
+function notionPush_(N, v) {
+  const d6 = ymd6_(v.date) || ymd6_(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
+  const title = v.title || '연습 영상', url = v.url;
+  // 1) 링크 목록: 같은 날짜 토글의 표에 한 줄
+  const lt = N.linkT.filter(function (t) { return (nhead_(t) || '').trim().indexOf(d6) === 0; })[0];
+  if (lt) {
+    const tb = notionChildren_(lt.id).filter(function (b) { return b.type === 'table'; })[0];
+    if (tb) notion_('patch', 'blocks/' + tb.id + '/children', { children: [row_(title, d6 + ' ' + title, url)] });
+    else notion_('patch', 'blocks/' + lt.id + '/children', { children: [{ object: 'block', type: 'table', table: { table_width: 2, has_column_header: true, has_row_header: false, children: [row_('제목', '링크'), row_(title, d6 + ' ' + title, url)] } }] });
+  } else {
+    notion_('patch', 'blocks/' + NOTION_VIDEO_PAGE + '/children', { after: N.linkHead.id, children: [{ object: 'block', type: 'heading_2', heading_2: { rich_text: rt_(d6 + ' 연습 영상'), is_toggleable: true,
+      children: [{ object: 'block', type: 'table', table: { table_width: 2, has_column_header: true, has_row_header: false, children: [row_('제목', '링크'), row_(title, d6 + ' ' + title, url)] } }] } }] });
+  }
+  // 2) 바로 재생: 같은 날짜 토글에 제목 + 영상
+  if (N.playHead && /youtu|vimeo/.test(url)) {
+    const play = [{ object: 'block', type: 'paragraph', paragraph: { rich_text: rt_(title) } }, { object: 'block', type: 'video', video: { type: 'external', external: { url: url } } }];
+    const pt = N.playT.filter(function (t) { return (nhead_(t) || '').trim().indexOf(d6) === 0; })[0];
+    if (pt) notion_('patch', 'blocks/' + pt.id + '/children', { children: play });
+    else notion_('patch', 'blocks/' + NOTION_VIDEO_PAGE + '/children', { after: N.playHead.id, children: [{ object: 'block', type: 'heading_2', heading_2: { rich_text: rt_(d6 + ' 연습 영상'), is_toggleable: true, children: play } }] });
+  }
+}
+
+function notionSync() {
+  if (!PropertiesService.getScriptProperties().getProperty('NOTION_TOKEN')) return { skipped: '노션 연동이 설정되지 않았어요.' };
+  const cache = CacheService.getScriptCache();
+  if (cache.get('notionSyncRunning')) return { skipped: '이미 맞추는 중이에요.' };
+  cache.put('notionSyncRunning', '1', 120);
+  const res = { added: 0, pushed: 0, errors: [] };
+  try {
+    let N = notionRead_();
+    const nkeys = {}; N.items.forEach(function (x) { nkeys[x.key] = 1; });
+    const V = read_('videos').rows, vkeys = {};
+    V.forEach(function (r) { vkeys[vkey_(r.data.url)] = 1; });
+    // 노션 → 사이트
+    const add = N.items.filter(function (x, i, a) { return !vkeys[x.key] && a.findIndex(function (y) { return y.key === x.key; }) === i; });
+    if (add.length) lockDo_(function () { add.forEach(function (x) { save_('videos', null, { date: x.date, title: x.title, url: x.url, src: 'notion' }); res.added++; }); });
+    // 사이트 → 노션 (사이트에서 올린 것만)
+    V.filter(function (r) { return r.data.web === '1' && r.data.notion !== '1' && r.data.url && !nkeys[vkey_(r.data.url)]; }).forEach(function (r) {
+      try {
+        notionPush_(N, r.data); res.pushed++;
+        lockDo_(function () { const d = Object.assign({}, r.data, { notion: '1' }); save_('videos', r.id, d); });
+        N = notionRead_();
+      } catch (e) { res.errors.push(String(r.data.title || '') + ': ' + e.message); }
+    });
+    // 이미 노션에 있는 사이트 영상은 표시만
+    V.filter(function (r) { return r.data.web === '1' && r.data.notion !== '1' && nkeys[vkey_(r.data.url)]; }).forEach(function (r) {
+      lockDo_(function () { save_('videos', r.id, Object.assign({}, r.data, { notion: '1' })); });
+    });
+    PropertiesService.getScriptProperties().setProperty('NOTION_LAST', JSON.stringify({ at: Date.now(), added: res.added, pushed: res.pushed, errors: res.errors.length }));
+  } catch (e) { res.errors.push(e.message); }
+  finally { cache.remove('notionSyncRunning'); }
+  return res;
+}
+function lockDo_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('시트가 바빠요');
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+
+// ---------- 팀 진도 (공유를 켠 사람만) — "진도" 탭 ----------
+const PROG_TAB = '진도';
+const PROG_HEAD = ['key', 'who', 'team', 'roles', 'scene', 'best', 'last', 'times', 'total', 'at'];
+function progSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(PROG_TAB);
+  if (!sh) { sh = ss.insertSheet(PROG_TAB); sh.getRange(1, 1, 1, PROG_HEAD.length).setValues([PROG_HEAD]); sh.setFrozenRows(1); }
+  return sh;
+}
+function progRows_() {
+  const sh = progSheet_(), v = sh.getDataRange().getDisplayValues(), rows = [];
+  for (let i = 1; i < v.length; i++) if (v[i][0]) { const o = {}; PROG_HEAD.forEach(function (k, j) { o[k] = v[i][j]; }); rows.push({ row: i + 1, o: o }); }
+  return { sh: sh, rows: rows };
+}
+function progressList_() {
+  return { progress: progRows_().rows.map(function (r) { const o = r.o; return { who: o.who, team: o.team, roles: o.roles, scene: o.scene, best: +o.best || 0, last: +o.last || 0, times: +o.times || 0, total: +o.total || 0, at: +o.at || 0 }; }) };
+}
+// 한 사람의 장면별 진도를 통째로 바꿔요. off=true 이면 그 사람 줄을 모두 지워요 (공유 끄기)
+function progressSave_(q) {
+  const who = String(q.who || '').trim().slice(0, 20);
+  if (!who) return { error: '이름이 없어요.' };
+  const t = progRows_();
+  t.rows.filter(function (r) { return r.o.who === who; }).sort(function (a, b) { return b.row - a.row; }).forEach(function (r) { t.sh.deleteRow(r.row); });
+  if (q.off) return { ok: true, removed: true };
+  const list = (q.rows || []).slice(0, 80), now = String(Date.now());
+  list.forEach(function (x) {
+    t.sh.appendRow([who + '|' + String(x.scene).slice(0, 80), who, String(q.team || '').slice(0, 4), String((q.roles || []).join(', ')).slice(0, 60), String(x.scene).slice(0, 80),
+      String(+x.best || 0), String(+x.last || 0), String(+x.times || 0), String(+x.total || 0), String(x.at || now)]);
+  });
+  return { ok: true, saved: list.length };
 }

@@ -769,6 +769,16 @@ function saveProgress(R) {
     all[sc] = { best: Math.max(p.best || 0, rate), last: rate, times: (p.times || 0) + 1, at: Date.now(), tried: rs.length, total };
   });
   store.set('progress', all);
+  shareProgress();
+}
+// 팀 진도 공유 (허브 홈에서 켠 사람만): 이름·팀·배역과 장면별 최고 점수를 시트 "진도" 탭에 올려요
+async function shareProgress() {
+  try {
+    if (!store.get('shareProgress', false) || !CLOUD || !me.name) return;
+    const all = store.get('progress', {}) || {};
+    const rows = Object.entries(all).map(([scene, p]) => ({ scene, best: p.best, last: p.last, times: p.times, total: p.total, at: p.at }));
+    await gasPost({ action: 'progressSave', who: me.name, team: me.team, roles: myRoles, rows });
+  } catch (e) {}
 }
 function scopeLines() {
   const s = el('scene').value;

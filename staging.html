@@ -1215,6 +1215,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         console.warn("로컬 저장 데이터 로드 실패:", e);
       }
 
+      // [허브 공유본] 킹키부츠 허브에서 열면, 팀이 "모두에게 저장"한 공유본도 비교해서 가장 최신 것으로 열어요
+      try {
+        const host = (window.parent && window.parent !== window) ? window.parent : window.opener;
+        const sharedJson = host && host.__STAGING_SHARED_JSON__;
+        if (sharedJson && typeof sharedJson === "string") {
+          const shared = JSON.parse(sharedJson);
+          const pick = [embedded, local, shared].filter(Boolean).sort((a, b) => (b.lastSavedAt || 0) - (a.lastSavedAt || 0))[0];
+          if (pick === shared) { window.__OPENED_SHARED__ = true; return normalizeStateData(shared); }
+        }
+      } catch (e) { console.warn("공유본 확인 실패:", e); }
       if (embedded && local) {
         const embTime = embedded.lastSavedAt || 0;
         const locTime = local.lastSavedAt || 0;

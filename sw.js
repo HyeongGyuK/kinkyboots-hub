@@ -25,6 +25,17 @@ self.addEventListener('fetch', e => {
     }));
     return;
   }
+  // 동선·대본 정리본(6MB)은 저장해 둔 걸 바로 열고, 뒤에서 새 버전을 받아 다음에 쓰게 해요
+  if (/\/staging\.html$/.test(url.pathname)) {
+    e.respondWith((async () => {
+      const c = await caches.open(CACHE);
+      const hit = await c.match(req);   // 같은 버전(?v=)이 저장돼 있으면 바로
+      const net = fetch(req.url, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(req, r.clone()); return r; });
+      if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+      return net.catch(async () => (await c.match(req, { ignoreSearch: true })) || Response.error());   // 새 버전이면 받아오고, 인터넷이 없으면 예전 버전이라도
+    })());
+    return;
+  }
   e.respondWith((async () => {
     try {
       const r = req.mode === 'navigate' ? await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req, { cache: 'no-cache' });

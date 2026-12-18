@@ -7,23 +7,24 @@ const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 
 // ---- 탭(섹션) 정의: 필드 = [키, 이름, 입력형식] ----
 const S = {
-  schedule: { label:'일정', sort:'date', fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버','text'],['note','메모','textarea']] },
+  schedule: { label:'일정', sort:'date', fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버 (예: 4, 7 또는 Land of Lola)','text'],['note','메모','textarea']] },
   notes:    { label:'연습노트', sort:'date', desc:true, hidden:['at'], fields:[['date','날짜','date'],['title','제목 (예: 12/20 연출 노트)','text'],['body','내용','textarea'],['who','쓴 사람','text'],['pin','📌 공지로 맨 위에 고정','check']] },
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
-  videos:   { label:'연습영상', sort:'date', desc:true, drive:true, fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url'],['numbers','관련 넘버 (예: 4, 7 — 악보·음악에 연결돼요)','text']] },
+  videos:   { label:'연습영상', sort:'date', desc:true, drive:true, hidden:['src','web','notion'], fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url'],['numbers','관련 넘버 (예: 4, 7 — 악보·음악에 연결돼요)','text']] },
   staging:  { label:'동선·대본', custom:true, fields:[] },
   practice: { label:'대사 연습', custom:true, fields:[] },
   cast:     { label:'캐스팅', sort:'no', fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['all','전 팀 공통 (팀 구분 없을 때)','text'],['note','비고','text']] },
   shows:    { label:'공연일정', sort:'date', table:true, fields:[['date','날짜','date'],['time','시간','time'],['venue','장소','text'],['note','메모','text']] },
+  feedback: { label:'건의함', hideTab:true, sort:'date', desc:true, hidden:['at'], fields:[['kind','종류','select:문제 신고|건의|질문'],['title','제목 (예: 아이폰에서 녹음이 안 돼요)','text'],['body','자세히 (어느 화면에서, 무엇을 눌렀더니 어떻게 됐는지)','textarea'],['who','이름','text'],['device','기기 (예: 아이폰 15 사파리)','text'],['status','처리','select:접수|확인 중|해결'],['date','날짜','date']] },
   showday:  { label:'공연 당일', sort:'no', fields:[['kind','구분','select:콜타임|리허설·순서|의상|소품|퀵체인지|기타'],['date','날짜 (비우면 매회 공통)','date'],['time','시간 (예: 12:30)','text'],['title','내용','text'],['who','배역·담당 (예: 찰리, 롤라)','text'],['note','메모','textarea'],['no','순서 (정렬용 숫자)','text']] },
   info:     { label:'정보·링크', sort:'label', drive:true, table:true, fields:[['label','항목','text'],['value','내용','text'],['url','링크','url']] },
 };
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
-const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
-const PRACTICE_V = 16;
+const STAGING_V = 2;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 17;
 const MUSIC_V = 2;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
-const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
+const TABS = [['home','홈'], ...Object.entries(S).filter(([k,v]) => !v.hideTab).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';
 const API = C.scriptUrl || '';
@@ -63,6 +64,10 @@ const mentionsTeam = (d, t) => { const w = teamWord(t); return !!w && Object.val
 const NUMS = { 1:'PRICE AND SON · 세상 가장 아름다운 것', 3:'TAKE WHAT YOU GOT', 4:'LAND OF LOLA', 5:"CHARLIE'S SOLILOQUY", 6:'STEP ONE', 7:'SEX IS IN THE HEEL', 8:'THE HISTORY OF WRONG GUYS', 9:"NOT MY FATHER'S SON", 10:'EVERYBODY SAY YEAH', 11:'WHAT A WOMAN WANTS', 12:'IN THIS CORNER', 13:"CHARLIE'S SOLILOQUY (REPRISE)", 14:'SOUL OF A MAN', 15:'HOLD ME IN YOUR HEART', 16:'RAISE YOU UP / JUST BE' };
 const mcode = n => 'M' + String(n).padStart(2, '0');
 const numsIn = v => [...new Set(String(v || '').split(/[^0-9]+/).map(Number).filter(n => NUMS[n]))];
+const NUM_RE = { 1: /price\s*(&|and)\s*son|세상\s*가장/i, 3: /take\s*what/i, 4: /land\s*of\s*lola|랜드\s*오브|롤라의\s*나라/i, 5: /soliloquy(?!.*reprise)|찰리의?\s*독백/i, 6: /step\s*one|스텝\s*원/i, 7: /sex\s*is|in\s*the\s*heel|섹인힐|섹스\s*이즈/i, 8: /wrong\s*guys|연애의\s*흑역사|나쁜\s*남자/i, 9: /father.?s\s*son|아버지의\s*아들/i, 10: /everybody\s*say|에브?리\s*바?디\s*세이|에블바리/i, 11: /what\s*a\s*woman|여자의?\s*로망|여자가\s*원/i, 12: /in\s*this\s*corner|인\s*디스\s*코너/i, 13: /reprise|리프라이즈/i, 14: /soul\s*of\s*a?\s*man|소울\s*오브/i, 15: /hold\s*me|홀드\s*미/i, 16: /raise\s*you|just\s*be|레이즈\s*유|저스트\s*비/i };
+// 일정의 "진행 넘버"(숫자나 곡 이름) → 넘버 목록. 진행 넘버가 비어 있으면 제목·메모에서 곡 이름을 찾아요
+const schedNums = d => { const t = d.numbers || ''; const byNum = numsIn(t); const src = t || [d.title, d.note].join(' '); const byName = Object.keys(NUM_RE).map(Number).filter(n => NUM_RE[n].test(src)); return [...new Set([...byNum, ...byName])].sort((a, b) => a - b); };
+const numChips = ns => ns.map(n => `<a class="numchip" href="#score:${n}">${mcode(n)} ${esc(NUMS[n])}</a>`).join('');
 // 연습노트: 새 글 표시 (이 기기에서 마지막으로 연습노트를 본 뒤에 올라온 글)
 const seenNotes = () => { try { return +localStorage.getItem('hub-notes-seen') || 0; } catch (e) { return 0; } };
 const isNew = i => +(i.data.at || 0) > seenNotes() && (i.data.who || '') !== me().name;
@@ -107,13 +112,17 @@ function renderHome() {
       <div><h2>${nx ? esc(fmt(nx.date) + (nx.title ? ' · ' + nx.title : '')) : '<span class="blank" style="color:#8f8a80">다음 연습 일정 없음</span>'}</h2>
         <p>${nx ? esc([nx.attend && '참석 ' + nx.attend, nx.numbers && '진행 ' + nx.numbers, nx.note].filter(Boolean).join(' · ') || `이번 주 포함 ${up.length}회 남음`) : '일정 탭에서 연습을 추가해주세요'}</p></div>
       <div class="acts"><a class="btn" href="#score">▶ 넘버 재생</a><a class="btn w" href="#schedule">일정 열기 →</a></div>
-    </div>`;
+    </div>${nx && schedNums(nx).length ? `<div class="todaynums"><span>🎵 ${d && +d === +today() ? '오늘' : '이번'} 연습 넘버</span>${numChips(schedNums(nx))}</div>` : ''}`;
 
   renderMe(); renderNotesHome();
+  const showToday = shows.find(x => iso(x.data.date) === isoToday());
+  let ban = $('#showBanner'); if (!ban) { ban = document.createElement('section'); ban.id = 'showBanner'; $('#ddays').after(ban); }
+  ban.className = showToday ? 'showban' : 'hidden';
+  ban.innerHTML = showToday ? `<b>🎭 오늘 공연이에요!</b><span>${esc(showToday.data.time || '')} ${esc(showToday.data.venue || '')}</span><button class="pbtn" data-act="showMode">🌙 공연 모드 열기</button>` : '';
   $('#scoreMeta').textContent = '15곡 · AR · MR · 악보';
   $('#videoMeta').textContent = `${of('videos').length}개 · 날짜별 아카이브`;
   const sd = of('showday').length;
-  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['✎','연습노트',`${of('notes').length}개${newNotes().length ? ` · 새 글 ${newNotes().length}` : ''}`,'notes'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['✓','공연 당일 시트',sd ? `${sd}개 항목` : '콜타임 · 의상 · 소품','showday'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
+  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['✎','연습노트',`${of('notes').length}개${newNotes().length ? ` · 새 글 ${newNotes().length}` : ''}`,'notes'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['✓','공연 당일 시트',sd ? `${sd}개 항목` : '콜타임 · 의상 · 소품','showday'],['⚿','정보 · 링크',`${of('info').length}개`,'info'],['💬','건의함 · 문제 신고',`${of('feedback').filter(x => x.data.status !== '해결').length}건 처리 중`,'feedback']];
   $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1&&idx.length%2?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
 
   $('#venue').textContent = st.venue || '연습실 이름';
@@ -141,7 +150,30 @@ function renderMe() {
     ${rows.length ? `<div class="me-sec"><small>📈 대사 진도 · 내 장면 ${rows.length}개 중 ${done}개 연습${done ? ` · 평균 최고 ${avg}%` : ''} <span class="blank">(이 기기 기록)</span></small>
       ${rows.slice(0, 4).map(x => `<button class="prow" data-act="practiceScene" data-scene="${esc(x.scene)}"><span class="pname">${esc(x.scene)}<small>내 대사 ${x.n}줄${x.p ? ` · ${x.p.times}번 연습` : ''}</small></span><span class="pbar"><i style="width:${x.p ? x.p.best : 0}%"></i></span><b>${x.p ? x.p.best + '%' : '아직'}</b></button>`).join('')}
       ${rows.length > 4 ? `<details><summary class="blank" style="font-size:12px;cursor:pointer;padding:4px 0">나머지 ${rows.length - 4}개 장면</summary>${rows.slice(4).map(x => `<button class="prow" data-act="practiceScene" data-scene="${esc(x.scene)}"><span class="pname">${esc(x.scene)}<small>내 대사 ${x.n}줄</small></span><span class="pbar"><i style="width:${x.p ? x.p.best : 0}%"></i></span><b>${x.p ? x.p.best + '%' : '아직'}</b></button>`).join('')}</details>` : ''}
-      <small class="blank" style="display:block;margin-top:4px">약한 장면이 위에 있어요. 누르면 그 장면으로 대사 연습을 열어요.</small></div>` : ''}`;
+      <small class="blank" style="display:block;margin-top:4px">약한 장면이 위에 있어요. 누르면 그 장면으로 대사 연습을 열어요.</small></div>` : ''}
+    <div class="me-sec me-share"><label class="ckl" style="font-size:13px"><input type="checkbox" id="shareProg" ${lp('shareProgress') ? 'checked' : ''}> 📣 내 진도를 팀에 공유하기</label><button class="mini" data-act="teamProg">👥 팀 진도 보기</button></div>`;
+}
+async function pushProgress(off) {
+  const m = me(); if (!m.name) { alert('대사 연습에서 이름을 먼저 정해 주세요.'); return false; }
+  const rows = Object.entries(m.prog || {}).map(([scene, p]) => ({ scene, best: p.best, last: p.last, times: p.times, total: p.total, at: p.at }));
+  await api({ action: 'progressSave', who: m.name, team: m.team, roles: (m.sum && m.sum.roles) || [], rows, off: !!off });
+  return true;
+}
+async function teamProgDialog() {
+  openDialog(`<h2>👥 팀 진도</h2><p class="blank" style="font-size:12.5px;margin:0 0 8px">대사 연습 진도를 공유한 사람만 보여요. 장면별 최고 점수 기준이에요.</p><div id="tpTeams" class="teams" style="padding:0 0 8px;border:0"></div><div id="tpList" class="trash">불러오는 중…</div>${buttons('닫기').replace('<button class="mini" value="cancel" formnovalidate>취소</button>', '')}`, async () => {});
+  let j; try { j = await (await fetch(API + '?action=progress')).json(); } catch (e) { $('#tpList').textContent = '불러오지 못했어요.'; return; }
+  const by = {}; (j.progress || []).forEach(r => { (by[r.who] = by[r.who] || { who: r.who, team: r.team, roles: r.roles, rows: [] }).rows.push(r); });
+  const people = Object.values(by).map(p => ({ ...p, avg: Math.round(p.rows.reduce((a, r) => a + r.best, 0) / p.rows.length), at: Math.max(...p.rows.map(r => r.at)) }));
+  let team = 'all';
+  const draw = () => {
+    const list = people.filter(p => team === 'all' || p.team === team).sort((a, b) => b.avg - a.avg);
+    $('#tpTeams').innerHTML = [['all', '전체'], ['A', 'A팀'], ['B', 'B팀'], ['C', 'C팀']].map(([k, l]) => `<button type="button" class="team-chip t-${k === 'all' ? 'all' : k.toLowerCase()}" data-tp="${k}" aria-pressed="${team === k}">${l}</button>`).join('');
+    $('#tpList').innerHTML = list.length ? list.map(p => `<details class="tp"><summary><span class="pname"><b>${esc(p.who)}</b><small>${esc([teamWord(p.team), p.roles].filter(Boolean).join(' · '))} · 장면 ${p.rows.length}개 · ${esc(whenTxt(p.at))}</small></span><span class="pbar"><i style="width:${p.avg}%"></i></span><b>${p.avg}%</b></summary>
+      ${p.rows.sort((a, b) => a.best - b.best).map(r => `<div class="prow" style="cursor:default"><span class="pname">${esc(r.scene)}<small>${r.times}번 연습 · 최근 ${r.last}%</small></span><span class="pbar"><i style="width:${r.best}%"></i></span><b>${r.best}%</b></div>`).join('')}</details>`).join('')
+      : '<div class="blank" style="padding:12px 0">아직 공유한 사람이 없어요. 홈의 "내 진도를 팀에 공유하기"를 켜 보세요.</div>';
+    $('#tpTeams').querySelectorAll('[data-tp]').forEach(b => b.onclick = () => { team = b.dataset.tp; draw(); });
+  };
+  draw();
 }
 function renderNotesHome() {
   const all = sortedNotes(), pins = all.filter(i => i.data.pin), rest = all.filter(i => !i.data.pin).slice(0, Math.max(0, 3 - pins.length));
@@ -151,6 +183,39 @@ function renderNotesHome() {
       : '<div class="blank" style="padding:10px 0 2px;font-size:13px">연습이 끝나면 연출 노트나 수정사항을 남겨 주세요.</div>');
 }
 const sortedNotes = () => of('notes').slice().sort((a, b) => (!!b.data.pin - !!a.data.pin) || String(iso(b.data.date) || '').localeCompare(String(iso(a.data.date) || '')) || (+(b.data.at || 0) - +(a.data.at || 0)));
+
+// ---- 공연 당일 모드: 어두운 화면 · 콜타임 카운트다운 · 큰 체크리스트 · 화면 켜짐 유지 ----
+let showT = null, wake = null;
+const isoToday = () => { const t = today(); return `${t.getFullYear()}-${pad2(t.getMonth() + 1)}-${pad2(t.getDate())}`; };
+function showModeOpen() {
+  let box = $('#showMode');
+  if (!box) { box = document.createElement('div'); box.id = 'showMode'; document.body.appendChild(box); }
+  box.classList.remove('hidden'); document.body.style.overflow = 'hidden';
+  try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) {}
+  const draw = () => {
+    const now = new Date(), td = isoToday(), m = me(), mine = new Set([...((m.sum && m.sum.roles) || []), m.name].filter(Boolean));
+    const todays = of('showday').filter(i => !i.data.date || iso(i.data.date) === td);
+    const at = i => { const h = hm(i.data.time); if (!h) return null; const d = new Date(now); d.setHours(h[0], h[1], 0, 0); return d; };
+    const calls = todays.filter(i => at(i)).sort((a, b) => at(a) - at(b));
+    const show = sorted('shows').find(x => iso(x.data.date) === td);
+    if (show && hm(show.data.time)) calls.push({ id: 'show', data: { time: show.data.time, title: '🎭 공연 시작', kind: '공연' } });
+    calls.sort((a, b) => at(a) - at(b));
+    const next = calls.find(i => at(i) > now);
+    const left = next ? Math.max(0, at(next) - now) : 0, hh = Math.floor(left / 3600e3), mm = Math.floor(left % 3600e3 / 60e3), ss = Math.floor(left % 60e3 / 1000);
+    let ck = {}; try { ck = JSON.parse(localStorage.getItem('hub-check') || '{}'); } catch (e) {}
+    const mineRows = todays.filter(i => i.data.kind !== '콜타임' && i.data.kind !== '리허설·순서' && (!mine.size || [...mine].some(r => String(i.data.who || '').includes(r)) || !i.data.who));
+    const done = mineRows.filter(i => ck[i.id]).length;
+    box.innerHTML = `<div class="sm-top"><b>🎭 ${esc(C.show || 'KINKY BOOTS')} · 공연 모드</b><button class="sm-x" data-act="showModeClose">닫기 ✕</button></div>
+      <div class="sm-clock">${pad2(now.getHours())}:${pad2(now.getMinutes())}<small>:${pad2(now.getSeconds())}</small></div>
+      ${next ? `<div class="sm-next"><small>다음</small><b>${esc(next.data.time)} ${esc(next.data.title || '')}</b><span>${hh ? hh + '시간 ' : ''}${mm}분 ${pad2(ss)}초 남음</span></div>` : `<div class="sm-next"><small>오늘 남은 콜타임이 없어요</small></div>`}
+      ${calls.length ? `<div class="sm-sec"><small>오늘 순서</small>${calls.map(i => `<div class="sm-row${at(i) <= now ? ' past' : ''}"><span>${esc(i.data.time)}</span>${esc(i.data.title || '')}</div>`).join('')}</div>` : ''}
+      <div class="sm-sec"><small>${mine.size ? '내 준비물 · 의상 · 퀵체인지' : '준비물 · 의상 · 퀵체인지'} — ${done}/${mineRows.length} 완료</small>
+        ${mineRows.map(i => `<label class="sm-ck${ck[i.id] ? ' done' : ''}"><input type="checkbox" class="sdck" data-ck="${i.id}" ${ck[i.id] ? 'checked' : ''}><span><b>${esc(i.data.title || '')}</b><small>${esc([i.data.kind, i.data.who, i.data.note].filter(Boolean).join(' · '))}</small></span></label>`).join('') || '<div class="sm-row">공연 당일 탭에 의상·소품·퀵체인지를 넣으면 여기 체크리스트로 떠요.</div>'}</div>
+      <p class="sm-foot">화면이 꺼지지 않게 해 둘게요 · 체크는 이 휴대폰에만 저장돼요</p>`;
+  };
+  draw(); clearInterval(showT); showT = setInterval(() => { if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#showMode label')) draw(); }, 1000);
+}
+function showModeClose() { clearInterval(showT); const b = $('#showMode'); if (b) b.classList.add('hidden'); document.body.style.overflow = ''; try { wake && wake.release(); } catch (e) {} wake = null; render(); }
 
 // ---- 캘린더 (.ics · 구글 캘린더) ----
 const pad2 = n => String(n).padStart(2, '0');
@@ -241,13 +306,16 @@ const RENDER = {
   schedule: list => list.map(i => { const d = i.data, dt = pd(d.date); return `<div class="row${dt && dt < today() ? ' past' : ''}">
     <div class="cal"><small>${dt ? dt.getMonth()+1+'월' : '—'}</small><strong>${dt ? dt.getDate() : '--'}</strong><small>${dt ? DOW[dt.getDay()] : ''}</small></div>
     <div class="main"><b>${esc(d.title || '연습')} <span class="blank" style="font-weight:400">${esc(dday(d.date))}</span>${mentionsTeam(d, me().team) ? ` <span class="myteam">내 팀</span>` : ''}</b>
-    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small></div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>` : ''}${acts(i)}</div>`; }).join(''),
+    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small>${schedNums(d).length ? `<div class="numrow">${numChips(schedNums(d))}</div>` : ''}</div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>` : ''}${acts(i)}</div>`; }).join(''),
   score: list => list.map(i => `<div class="row"><div class="ic">${esc(i.data.no || '♪')}</div><div class="main"><b>${esc(i.data.title || '제목 없음')}</b>${i.data.note ? `<small>${esc(i.data.note)}</small>` : ''}<div>${link(i.data.drive, '악보')} ${link(i.data.audio, '음원')}</div></div>${acts(i)}</div>`).join(''),
   videos: list => list.map(i => `<div class="row"><div class="main"><b>${esc(i.data.title || '연습 영상')}</b><small>${esc(fmt(i.data.date))}</small><div>${link(i.data.url)}${numsIn(i.data.numbers).map(n => `<a class="file" href="#score:${n}">🎵 ${mcode(n)} ${esc(NUMS[n])}</a>`).join(' ')}</div></div>${acts(i)}</div>`).join(''),
   notes: list => list.slice().sort((a, b) => (!!b.data.pin - !!a.data.pin) || String(iso(b.data.date) || '').localeCompare(String(iso(a.data.date) || '')) || (+(b.data.at || 0) - +(a.data.at || 0))).map(i => `<div class="row note${i.data.pin ? ' pin' : ''}"><div class="main">
     <b>${i.data.pin ? '📌 ' : ''}${isNew(i) ? '<span class="newb">NEW</span> ' : ''}${esc(i.data.title || '제목 없음')}</b>
     <small>${esc(fmt(i.data.date))}${i.data.who ? ' · ' + esc(i.data.who) : ''}</small>
     ${i.data.body ? `<div class="nbody">${linkify(i.data.body)}</div>` : ''}</div>${acts(i)}</div>`).join(''),
+  feedback: list => list.slice().sort((a, b) => ((a.data.status === '해결') - (b.data.status === '해결')) || (+(b.data.at || 0) - +(a.data.at || 0))).map(i => { const d = i.data, st = d.status || '접수'; return `<div class="row"><div class="main">
+    <b><span class="fbk ${st === '해결' ? 'ok' : st === '확인 중' ? 'mid' : ''}">${esc(st)}</span> ${esc(d.kind || '건의')} · ${esc(d.title || '')}</b>
+    <small>${esc([fmt(d.date), d.who, d.device].filter(Boolean).join(' · '))}</small>${d.body ? `<div class="nbody">${linkify(d.body)}</div>` : ''}</div>${acts(i)}</div>`; }).join(''),
   showday: list => {
     const KINDS = ['콜타임', '리허설·순서', '의상', '소품', '퀵체인지', '기타'], m = me(), mine = new Set([...((m.sum && m.sum.roles) || []), m.name].filter(Boolean));
     let checked = {}; try { checked = JSON.parse(localStorage.getItem('hub-check') || '{}'); } catch (e) {}
@@ -260,7 +328,7 @@ const RENDER = {
         <input type="checkbox" class="sdck" data-ck="${i.id}" ${checked[i.id] ? 'checked' : ''} aria-label="준비 완료">
         <div class="main"><b>${i.data.time ? `<span class="sd-t">${esc(i.data.time)}</span> ` : ''}${esc(i.data.title || '')}</b><small>${esc([i.data.date ? fmt(i.data.date) : '', i.data.who].filter(Boolean).join(' · '))}${i.data.note ? '\n' + esc(i.data.note) : ''}</small></div>${acts(i)}</div>`).join('')}</div>`).join('');
     if (!list.length) return '<div class="empty">아직 내용이 없어요. 콜타임, 리허설 순서, 배역별 의상·소품·퀵체인지를 <b>+ 추가</b>로 넣어 주세요.<br><small>체크 표시는 각자 휴대폰에만 저장돼서, 공연 전 내 준비물 확인용으로 쓸 수 있어요.</small></div>';
-    return `<div class="teams">${mine.size ? `<button class="team-chip t-all" data-act="sdMine" aria-pressed="${!!onlyMine}">${onlyMine ? '내 배역만 보는 중' : '내 배역만 보기'}</button>` : ''}<span class="blank">☑ 체크는 이 기기에만 저장돼요 (공연 전 내 준비물 확인용)</span>${Object.keys(checked).length ? '<button class="mini" data-act="sdReset">체크 모두 풀기</button>' : ''}</div>` +
+    return `<div class="teams"><button class="team-chip t-all" data-act="showMode" style="background:#141416;color:#f1efe9">🌙 공연 모드</button>${mine.size ? `<button class="team-chip t-all" data-act="sdMine" aria-pressed="${!!onlyMine}">${onlyMine ? '내 배역만 보는 중' : '내 배역만 보기'}</button>` : ''}<span class="blank">☑ 체크는 이 기기에만 저장돼요 (공연 전 내 준비물 확인용)</span>${Object.keys(checked).length ? '<button class="mini" data-act="sdReset">체크 모두 풀기</button>' : ''}</div>` +
       (grpHtml || '<div class="empty">내 배역에 해당하는 항목이 없어요.</div>');
   },
 };
@@ -290,7 +358,70 @@ const EMBED = {
     <p class="blank" style="font-size:12.5px;margin:6px 0 0">마이크·녹음은 새 창에서 더 잘 돼요. 위장(ESC)은 연습 화면을 한 번 누른 뒤에 동작해요.</p>
     <iframe class="staging" data-sec="practice" src="practice.html?v=${PRACTICE_V}" title="대사 연습 파트너" allow="microphone; autoplay; display-capture"></iframe>`
 };
+// ---- 동선·대본: 팀 공유본 ----
+const stgIdb = () => new Promise((res, rej) => { const r = indexedDB.open('kb-staging', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const stgGet = async k => { try { const db = await stgIdb(); return await new Promise(r => { const q = db.transaction('s').objectStore('s').get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); } catch (e) { return null; } };
+const stgPut = async (k, v) => { try { const db = await stgIdb(); db.transaction('s', 'readwrite').objectStore('s').put(v, k); } catch (e) {} };
+let stgMeta = null, stgReady = null;
+// 공유본을 미리 받아 window.__STAGING_SHARED_JSON__에 올려둬요 (정리본이 열릴 때 이걸 보고 더 최신이면 이걸로 열어요)
+function stagingPrepare(force) {
+  if (stgReady && !force) return stgReady;
+  stgReady = (async () => {
+    try {
+      const m = (await (await fetch(API + '?action=stagingMeta')).json()).meta;
+      stgMeta = m;
+      if (!m) return;
+      const c = await stgGet('shared');
+      if (c && c.savedAt === m.savedAt && c.text) { window.__STAGING_SHARED_JSON__ = c.text; return; }
+      const j = await (await fetch(API + '?action=stagingGet')).json();
+      if (j.state) { window.__STAGING_SHARED_JSON__ = j.state; stgPut('shared', { savedAt: m.savedAt, text: j.state }); }
+    } catch (e) {}
+  })();
+  return stgReady;
+}
+const whenTxt = t => t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+function stagingInfo() {
+  const el = $('#stgInfo'); if (!el) return;
+  const fr = $('#page iframe[data-sec="staging"]');
+  let opened = false; try { opened = !!fr?.contentWindow?.__OPENED_SHARED__; } catch (e) {}
+  el.innerHTML = stgMeta ? `☁️ 팀 공유본: <b>${esc(stgMeta.who || '이름 없음')}</b> · ${esc(whenTxt(stgMeta.savedAt))}${stgMeta.note ? ' · ' + esc(stgMeta.note) : ''}${opened ? ' — <b>지금 이 공유본으로 열려 있어요</b>' : ''}` : '☁️ 아직 팀 공유본이 없어요. 고친 뒤 <b>모두에게 저장</b>을 누르면 팀 전체에 반영돼요.';
+}
+async function stagingPublish() {
+  const fr = $('#page iframe[data-sec="staging"]'), w = fr && fr.contentWindow;
+  if (!w || !w.appState) return alert('정리본이 아직 열리지 않았어요. 잠시 후 다시 눌러 주세요.');
+  openDialog(`<h2>☁️ 모두에게 저장</h2><p style="margin:0 0 10px">지금 이 화면의 동선·대본을 <b>팀 공유본</b>으로 올려요. 다른 팀원이 허브에서 열면 이 내용으로 보여요.</p>
+    <label>무엇을 고쳤나요? (선택)<input name="note" placeholder="예: 2막 엔딩 동선 수정"></label>
+    <label>올리는 사람<input name="who" value="${esc(me().name)}"></label>
+    <p class="blank" style="font-size:12.5px;margin:0">예전 공유본은 드라이브 "킹키부츠 동선 공유" 폴더에 최근 10개까지 남아요.</p>${buttons('올리기')}`, async fd => {
+    try { w.syncAllCurrentEdits && w.syncAllCurrentEdits(false); } catch (e) {}
+    w.appState.lastSavedAt = Date.now();
+    try { w.saveState && w.saveState(); } catch (e) {}
+    const text = JSON.stringify(w.appState);
+    const r = await api({ action: 'stagingSave', state: text, who: (fd.get('who') || '').trim(), note: (fd.get('note') || '').trim() });
+    stgMeta = r.meta; window.__STAGING_SHARED_JSON__ = text; stgPut('shared', { savedAt: r.meta.savedAt, text });
+    stagingInfo(); notice('✅ 팀 공유본으로 올렸어요. 다른 팀원이 동선·대본을 다시 열면 반영돼요.'); setTimeout(() => notice(''), 5000);
+  });
+}
+async function renderStagingPage(sub) {
+  let fr = $('#page iframe[data-sec="staging"]');
+  if (!fr) {
+    $('#page').innerHTML = `
+      <div class="page-hd"><h1>동선·대본<small>10기 정리본 v3 (연습대본 기준)</small></h1>
+        <button class="pbtn" data-act="stgPublish">☁️ 모두에게 저장</button>
+        <button class="pbtn l" data-act="stgWindow">↗ 새 창으로 크게 보기</button></div>
+      <p class="blank" id="stgInfo" style="font-size:12.5px;margin:6px 0 0">☁️ 팀 공유본 확인 중…</p>
+      <div id="stgHold" class="empty">동선·대본을 여는 중…</div>`;
+    await Promise.race([stagingPrepare(), new Promise(r => setTimeout(r, 12000))]);
+    if (!$('#stgHold')) return;   // 그사이 다른 탭으로 갔어요
+    $('#stgHold').outerHTML = `<iframe class="staging" data-sec="staging" src="staging.html?v=${STAGING_V}" title="동선·대본 정리본"></iframe>`;
+    fr = $('#page iframe[data-sec="staging"]');
+    fr.addEventListener('load', () => setTimeout(stagingInfo, 300));
+    stagingInfo();
+  }
+  if (sub) stagingFind(fr, decodeURIComponent(sub));
+}
 function renderEmbed(sec, sub) {
+  if (sec === 'staging') return renderStagingPage(sub);
   let fr = $(`#page iframe[data-sec="${sec}"]`);
   if (!fr) { $('#page').innerHTML = EMBED[sec](); fr = $(`#page iframe[data-sec="${sec}"]`); }  // 이미 열려 있으면 다시 그리지 않아요 (보던 위치 유지)
   if (sec === 'staging' && sub) stagingFind(fr, decodeURIComponent(sub));
@@ -336,12 +467,13 @@ function renderPage(sec, sub) {
   const s = S[sec], list = sorted(sec);
   const extra = (sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '') +
     (sec === 'schedule' ? '<button class="pbtn l" data-act="calAll">📅 캘린더에 추가</button>' : '') +
+    (sec === 'videos' ? '<button class="pbtn l" data-act="notionSync" title="노션 전체 수업영상과 지금 맞추기">🔄 노션과 맞추기</button>' : '') +
     `<button class="pbtn l" data-act="trash" title="지운 항목 되돌리기">🗑 휴지통</button>`;
   const priv = '';
   $('#page').innerHTML = `
     <div class="page-hd"><h1>${esc(s.label)}<small>${list.length}개</small></h1>${s.drive ? folderBtn() : ''}${extra}
       ${authed && safeUrl(C.sheetUrl) ? `<a class="pbtn l" href="${esc(C.sheetUrl)}" target="_blank" rel="noopener">📊 시트에서 편집</a>` : ''}${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
-    ${priv}
+    ${priv}${sec === 'videos' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">🔗 노션 "전체 수업영상"과 연동돼요. 여기서 올리면 노션의 같은 날짜 표에, 노션 표에 넣으면 여기에 5분 안에 올라와요. 유튜브 링크를 넣어 주세요.</p>' : ''}
     <div class="list">${list.length || sec === 'showday' ? body(sec, list) : '<div class="empty">아직 내용이 없어요.</div>'}</div>`;
   if (sec === 'notes') { setTimeout(() => { try { localStorage.setItem('hub-notes-seen', String(Date.now())); } catch (e) {} renderTabs(); }, 1500); }
 }
@@ -392,7 +524,8 @@ function loginDialog() {
 
 function editDialog(sec, item, def) {
   const s = def || S[sec], d = item?.data || {};
-  const def0 = !item && sec === 'notes' ? { date: iso(`${today().getFullYear()}-${today().getMonth() + 1}-${today().getDate()}`), who: me().name } : {};
+  const tdy = iso(`${today().getFullYear()}-${today().getMonth() + 1}-${today().getDate()}`);
+  const def0 = !item && sec === 'notes' ? { date: tdy, who: me().name } : !item && sec === 'feedback' ? { date: tdy, who: me().name, device: /iphone|ipad/i.test(navigator.userAgent) ? '아이폰' : /android/i.test(navigator.userAgent) ? '안드로이드' : 'PC' } : {};
   const val = k => d[k] ?? def0[k] ?? '';
   const fields = s.fields.map(([k, l, type]) => type === 'textarea'
     ? `<label>${esc(l)}<textarea name="${k}"${k === 'body' ? ' style="min-height:160px"' : ''}>${esc(val(k))}</textarea></label>`
@@ -402,10 +535,26 @@ function editDialog(sec, item, def) {
   openDialog(`<h2>${esc(s.label)} ${item ? '편집' : '추가'}</h2>${fields}${s.drive ? '<p class="blank" style="font-size:12px;margin:0">파일은 팀 공용 드라이브에 올린 뒤 “링크 복사”한 주소를 붙여넣어 주세요.</p>' : ''}${buttons('저장')}`, async fd => {
     const data = {}; s.fields.forEach(([k]) => { const v = (fd.get(k) || '').trim(); if (v) data[k] = v; });
     (s.hidden || []).forEach(k => { if (d[k]) data[k] = d[k]; });
-    if (sec === 'notes' && !item) data.at = String(Date.now());
+    if ((sec === 'notes' || sec === 'feedback') && !item) data.at = String(Date.now());
+    if (sec === 'videos' && !item) data.web = '1';   // 사이트에서 올린 영상 → 노션에도 올려요
     await api({ action: 'save', section: sec, id: item?.id, data });
     await load();
+    if (sec === 'videos') notionSyncNow(true);
   });
+}
+// 노션 "전체 수업영상"과 맞추기 (5분마다 자동 + 영상 저장 직후)
+async function notionSyncNow(quiet) {
+  try {
+    if (!quiet) notice('🔄 노션과 맞추는 중…');
+    const r = await (await fetch(API + '?action=notionSync')).json();
+    if (r.skipped) { if (!quiet) notice('노션 연동: ' + r.skipped); }
+    else {
+      await load();
+      const msg = `노션 연동 ✅ 노션→사이트 ${r.added || 0}개 · 사이트→노션 ${r.pushed || 0}개${r.errors && r.errors.length ? ' · ⚠️ ' + r.errors.join(', ') : ''}`;
+      if (!quiet || r.added || r.pushed || (r.errors && r.errors.length)) notice(msg);
+    }
+    setTimeout(() => notice(''), 6000);
+  } catch (e) { if (!quiet) notice('노션과 맞추지 못했어요. 잠시 후 다시 해 주세요.'); }
 }
 
 function deleteDialog(item) {
@@ -429,17 +578,29 @@ document.addEventListener('click', e => {
      cal: () => calDialog(it), calAll: () => calDialog(null),
      icsOne: () => { const x = items.find(y => y.id === b.dataset.id), ev = x && evOf(x); if (ev) saveFile(ics([ev]), `킹키부츠 ${ymd(ev.dt)}.ics`, 'text/calendar'); },
      trash: trashDialog,
+     notionSync: () => notionSyncNow(false),
+     teamProg: teamProgDialog,
+     showMode: showModeOpen, showModeClose,
+     stgPublish: stagingPublish,
+     stgWindow: async () => { await stagingPrepare(); window.open('staging.html?v=' + STAGING_V, '_blank'); },
      restore: async () => { b.disabled = true; b.textContent = '되돌리는 중…'; try { await api({ action: 'restore', trashId: b.dataset.trash }); await load(); b.textContent = '✅ 되돌렸어요'; setTimeout(() => trashFill && trashFill(), 900); } catch (err) { b.disabled = false; b.textContent = '되돌리기'; alert(err.message); } },
      practiceScene: () => { try { localStorage.setItem('lp-scene', JSON.stringify(b.dataset.scene)); } catch (e) {} const fr = $('#page iframe[data-sec="practice"]'); if (fr) fr.remove(); location.hash = 'practice'; },
      sdMine: () => { sdMine = !sdMine; try { localStorage.setItem('hub-sdmine', sdMine ? '1' : '0'); } catch (e) {} render(); },
      sdReset: () => { if (confirm('이 기기의 체크를 모두 풀까요?')) { try { localStorage.removeItem('hub-check'); } catch (e) {} render(); } }})[b.dataset.act]?.();
 });
-document.addEventListener('change', e => {
+document.addEventListener('change', async e => {
+  if (e.target.id === 'shareProg') {
+    const on = e.target.checked;
+    try { if (!(await pushProgress(!on))) { e.target.checked = false; return; } localStorage.setItem('lp-shareProgress', JSON.stringify(on)); notice(on ? '📣 내 진도를 팀에 공유했어요. 대사 연습을 할 때마다 같이 올라가요.' : '진도 공유를 껐어요. 팀 진도에서 내 기록을 지웠어요.'); setTimeout(() => notice(''), 4000); }
+    catch (err) { e.target.checked = !on; alert(err.message); }
+    return;
+  }
   const c = e.target.closest('.sdck'); if (!c) return;
   let ck = {}; try { ck = JSON.parse(localStorage.getItem('hub-check') || '{}'); } catch (err) {}
   if (c.checked) ck[c.dataset.ck] = 1; else delete ck[c.dataset.ck];
   try { localStorage.setItem('hub-check', JSON.stringify(ck)); } catch (err) {}
-  c.closest('.row').classList.toggle('done', c.checked);
+  c.closest('.row, .sm-ck')?.classList.toggle('done', c.checked);
+  if (c.closest('#showMode')) c.blur();
 });
 
 // ---- 새 버전 자동 반영 ----
