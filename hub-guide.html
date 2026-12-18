@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>📖 공유 허브 사용 설명서 · 킹키부츠 10기</title>
+<style>
+:root{--ink:#1d1d1f;--sub:#6e6e73;--line:#e5e5ea;--bg:#f5f5f7;--card:#fff;--gold:#b08d3c;--pink:#d6336c;--violet:#7c3aed;--blue:#1c7ed6}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink);line-height:1.65;font-size:15.5px;word-break:keep-all}
+header{background:#111;color:#fff;padding:26px 18px 22px}
+header .wrap{max-width:760px;margin:0 auto}
+header small{color:#c9b27a;letter-spacing:.08em;font-weight:700;font-size:12px}
+header h1{margin:6px 0 6px;font-size:24px;line-height:1.3}
+header p{margin:0;color:#c7c7cc;font-size:14px}
+header .go{display:inline-block;margin-top:14px;background:var(--gold);color:#111;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:999px;font-size:14px}
+nav{position:sticky;top:0;z-index:5;background:rgba(245,245,247,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .wrap{max-width:760px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding:10px 14px;scrollbar-width:none}
+nav .wrap::-webkit-scrollbar{display:none}
+nav a{flex:none;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
+main{max-width:760px;margin:0 auto;padding:16px 14px 60px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 18px 14px;margin:14px 0}
+h2{margin:0 0 10px;font-size:19px;display:flex;align-items:center;gap:8px}
+h2 .n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#111;color:#fff;font-size:13px;flex:none}
+h3{font-size:15.5px;margin:16px 0 6px}
+p{margin:6px 0}
+ol,ul{margin:6px 0;padding-left:22px}
+li{margin:4px 0}
+b{font-weight:700}
+.ui{display:inline-block;background:#f2f2f7;border:1px solid #dcdce1;border-radius:8px;padding:0 7px;font-size:13.5px;line-height:1.6;white-space:nowrap}
+.tip,.warn,.note{border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14.5px}
+.tip{background:#eef6ff;border:1px solid #cfe3ff}
+.warn{background:#fff5e6;border:1px solid #ffdca8}
+.note{background:#f3e8ff;border:1px solid #dcc8ff}
+table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14.5px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{width:34%;color:var(--sub);font-weight:600}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:6px}
+.quick div{background:#fafafa;border:1px solid var(--line);border-radius:14px;padding:12px}
+.quick b{display:block;margin-bottom:2px}
+.me{color:var(--blue);font-weight:700}
+.now{outline:3px solid var(--violet);border-radius:8px;padding:0 6px}
+details{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:#fafafa}
+details summary{cursor:pointer;font-weight:700}
+details[open] summary{margin-bottom:6px}
+footer{text-align:center;color:var(--sub);font-size:13px;padding:10px 0 30px}
+@media (max-width:520px){body{font-size:15px}header h1{font-size:21px}section{padding:16px 14px 12px}th{width:38%}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <small>IF MUSICAL · KINKY BOOTS 10기</small>
+  <h1>📖 공유 허브 사용 설명서</h1>
+  <p>일정, 연습노트, 악보·음악, 영상, 동선·대본, 대사 연습, 캐스팅, 공연 당일 시트를 한곳에서 봐요. 링크를 아는 팀원 누구나 보고 고칠 수 있어요.</p>
+  <a class="go" href="./">🏠 허브 열기</a>
+</div></header>
+
+<nav><div class="wrap">
+  <a href="#start">⚡ 시작</a><a href="#home">🏠 홈</a><a href="#notes">✎ 연습노트</a><a href="#schedule">📅 일정·캘린더</a><a href="#music">🎼 악보·음악</a><a href="#videos">🎬 영상</a><a href="#staging">📜 동선·대본</a><a href="#practice">🎤 대사 연습</a><a href="#showday">✓ 공연 당일</a><a href="#edit">✏️ 고치기·휴지통</a><a href="#app">📲 앱 설치</a><a href="#faq">❓ 문제 해결</a>
+</div></nav>
+
+<main>
+
+<section id="start">
+  <h2>⚡ 처음 3분</h2>
+  <ol>
+    <li>허브 주소를 열어요. 카카오톡 안에서 열었다면 <b>"다른 브라우저로 열기"</b>를 추천해요.</li>
+    <li><b>📲 홈 화면에 추가</b>해 두면 앱처럼 열려요. 아래 <a href="#app">앱 설치</a>를 보세요.</li>
+    <li><b>🎤 대사 연습</b> 탭의 6번 카드에서 <b>이름 · 팀</b>을 넣고, 2번 카드에서 <b>내 배역</b>을 골라요. 그러면 홈에 <b>내 넘버 · 내 장면 · 대사 진도</b>가 떠요.</li>
+  </ol>
+  <div class="quick">
+    <div><b>📌 오늘 공지</b>홈의 연습노트 · 공지 카드</div>
+    <div><b>🎵 노래 연습</b>악보·음악 → 넘버 → AR/MR + 악보</div>
+    <div><b>🎤 대사 외우기</b>대사 연습 → 연습 시작하기</div>
+    <div><b>📅 내 캘린더에</b>일정 → 📅 캘린더에 추가</div>
+  </div>
+</section>
+
+<section id="home">
+  <h2>🏠 홈</h2>
+  <ul>
+    <li><b>D-day</b>: 중간 점검 · 첫공 · 막공까지 남은 날이에요.</li>
+    <li><b>NEXT CALL</b>: 다음 연습 날짜 · 시간 · 장소예요. 일정에 내 팀(예: A팀)이 들어 있으면 <b>"내 팀 포함"</b>이 보여요.</li>
+    <li><b>🙋 내 카드</b>: 대사 연습에서 정한 이름 · 팀 · 배역을 보여줘요.
+      <ul>
+        <li><b>🎵 내 넘버</b>: 내 배역이 부르는 곡이에요. 누르면 그 곡의 악보·음악이 열려요.</li>
+        <li><b>📈 대사 진도</b>: 내 장면마다 대사 연습 최고 점수예요. <b>약한 장면이 위</b>에 있고, 누르면 그 장면으로 대사 연습이 열려요. 각자 휴대폰에만 기록돼요.</li>
+      </ul></li>
+    <li><b>✎ 연습노트 · 공지</b>: 📌 고정 공지와 최근 노트예요. 새 글이 있으면 빨간 숫자가 떠요.</li>
+  </ul>
+</section>
+
+<section id="notes">
+  <h2>✎ 연습노트 · 공지</h2>
+  <p>연습이 끝나면 연출 노트, 동선 수정, 다음 연습 준비물 등을 남겨요.</p>
+  <ol>
+    <li><span class="ui">+ 추가</span>를 누르면 날짜와 내 이름이 미리 채워져 있어요.</li>
+    <li>제목과 내용을 쓰고 저장해요. 내용 안의 링크는 눌러서 열 수 있어요.</li>
+    <li>모두가 꼭 봐야 하는 글은 <b>📌 공지로 맨 위에 고정</b>을 켜요. 홈에도 항상 보여요.</li>
+  </ol>
+  <div class="tip">💡 내가 아직 안 본 글은 <b>NEW</b>로 보이고, 연습노트 탭을 열면 사라져요.</div>
+</section>
+
+<section id="schedule">
+  <h2>📅 일정 · 캘린더</h2>
+  <ul>
+    <li>남은 일정이 위에, 지난 일정은 아래 "지난 일정"에 접혀 있어요. 내 팀이 들어간 일정에는 <span class="myteam" style="background:#faf5ea;border:1px solid #efe4cc;border-radius:6px;padding:0 6px;font-size:12px">내 팀</span> 표시가 붙어요.</li>
+    <li><span class="ui">📅 캘린더에 추가</span>: 남은 연습과 공연 일정을 <b>파일 하나(.ics)</b>로 받아요.
+      <ul><li><b>아이폰</b>: 받은 파일을 누르면 "모두 추가"가 떠요.</li><li><b>안드로이드</b>: 받은 파일을 구글 캘린더로 열어요.</li></ul></li>
+    <li>일정 줄의 <span class="ui">📅</span>: 그 일정 하나만 <b>구글 캘린더</b>나 .ics로 넣어요. 안드로이드는 이 방법이 가장 확실해요.</li>
+  </ul>
+  <div class="warn">일정이 바뀌면 캘린더에 자동으로 바뀌지 않아요. 바뀐 일정만 다시 넣어 주세요(같은 일정은 덮어써져요).</div>
+</section>
+
+<section id="music">
+  <h2>🎼 악보 · 음악</h2>
+  <ul>
+    <li>넘버마다 <span class="ui">▶ AR</span> <span class="ui">▶ MR</span>로 바로 들어요. 1막/2막 필터와 검색이 있어요. 재생하면 아래에 미니 플레이어가 떠요.</li>
+    <li><span class="ui">📄 악보</span>: AR↔MR 전환(재생 위치 유지), 악보 넘기기·확대, <b>PDF 받기</b>가 돼요.</li>
+    <li><span class="ui">⏱ 타이밍 편집</span>: 노래를 들으며 <b>다음 페이지가 시작될 때</b> 보라색 버튼을 눌러요. 저장하면 모두의 악보가 노래에 맞춰 <b>자동으로 넘어가요</b>. AR과 MR은 따로 맞추고, <span class="ui">↩ 예전 타이밍</span>으로 되돌릴 수 있어요.</li>
+    <li><span class="ui">📜 동선·대본에서 이 넘버 찾기</span>: 동선 정리본을 열고 그 곡을 검색해 줘요.</li>
+    <li><b>🎬 관련 연습 영상</b>: 그 넘버가 들어간 연습 영상이 보여요(아래 영상 참고).</li>
+  </ul>
+  <div class="tip">💡 한 번 들은 음원·악보는 휴대폰에 저장돼서 다음부터 데이터를 안 써요. 대사 연습과 같이 써요.</div>
+  <p class="blank" style="font-size:13px">팀원이 직접 올린 악보·음원 링크는 탭 아래 "📎 팀이 올린 링크"에 있어요.</p>
+</section>
+
+<section id="videos">
+  <h2>🎬 연습 영상</h2>
+  <ul>
+    <li>날짜 순으로 보여요. <span class="ui">▶ 미리보기</span>로 바로 보거나 드라이브·유튜브에서 열어요.</li>
+    <li>영상을 올리거나 편집할 때 <b>관련 넘버</b>에 숫자를 넣으면(예: <code>4, 7</code>) 영상에 <b>🎵 M04</b> 같은 표시가 붙고, 악보·음악의 그 넘버에도 영상이 떠요.</li>
+  </ul>
+</section>
+
+<section id="staging">
+  <h2>📜 동선 · 대본</h2>
+  <p>10기 정리본(연습대본 기준)이에요. 장면 탭, 검색, 배우별 강조, PDF·이미지 저장이 돼요. 여기서 고친 내용은 내 브라우저에만 저장돼요. 모두에게 반영하려면 운영자에게 알려 주세요.</p>
+</section>
+
+<section id="practice">
+  <h2>🎤 대사 연습</h2>
+  <p>상대 배역을 읽어주고, 내 대사를 채점하고, 노래는 실제 AR·MR로 틀어주는 연습 도구예요. 녹음은 드라이브에 자동 보관되고, 팀원 녹음과 합쳐 MP3로 받을 수 있어요.</p>
+  <p>👉 자세한 사용법: <a href="practice-guide.html"><b>대사 연습 사용 설명서</b></a></p>
+</section>
+
+<section id="showday">
+  <h2>✓ 공연 당일 시트</h2>
+  <p>콜타임, 리허설·순서, 의상, 소품, 퀵체인지를 정리해요. 구분별로 묶여서 시간순으로 보여요.</p>
+  <ul>
+    <li><b>배역·담당</b> 칸에 배역 이름(예: 찰리, 롤라)을 넣어 두면, 각자 <span class="ui">내 배역만 보기</span>로 내 것만 볼 수 있어요.</li>
+    <li>줄 앞의 ☑ 체크는 <b>각자 휴대폰에만</b> 저장돼요. 공연 전에 내 의상·소품을 하나씩 확인하는 용도예요. <span class="ui">체크 모두 풀기</span>로 다음 회차를 준비해요.</li>
+    <li>날짜를 비워 두면 매 회차 공통 항목이에요.</li>
+  </ul>
+</section>
+
+<section id="edit">
+  <h2>✏️ 고치기 · 휴지통</h2>
+  <ul>
+    <li>각 탭의 <span class="ui">+ 추가</span>, 줄마다 <span class="ui">편집</span> <span class="ui">삭제</span>로 고쳐요. 비밀번호 없이 링크를 아는 팀원 누구나 할 수 있어요.</li>
+    <li>여러 개를 한꺼번에 고칠 땐 <span class="ui">📊 시트에서 편집</span>으로 구글 시트를 열어요.</li>
+    <li>다른 사람이 고친 내용은 1분마다, 그리고 허브로 돌아올 때 자동으로 반영돼요.</li>
+  </ul>
+  <h3>🗑 휴지통 (실수로 지웠을 때)</h3>
+  <p>지운 항목은 바로 사라지지 않고 <b>30일 동안</b> 휴지통에 있어요. 각 탭의 <span class="ui">🗑 휴지통</span> → <span class="ui">되돌리기</span>를 누르면 원래 탭으로 돌아와요.</p>
+  <div class="note">🛟 시트 전체도 <b>매주 일요일 새벽</b>에 운영자 구글 드라이브 "킹키부츠 백업" 폴더에 자동 백업돼요(최근 8주).</div>
+</section>
+
+<section id="app">
+  <h2>📲 휴대폰 앱처럼 설치</h2>
+  <table>
+    <tr><th>아이폰 (사파리)</th><td>아래 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b></td></tr>
+    <tr><th>안드로이드 (크롬)</th><td>홈의 <span class="ui">설치</span> 버튼, 또는 메뉴(⋮) → <b>앱 설치 / 홈 화면에 추가</b></td></tr>
+  </table>
+  <ul>
+    <li>앱처럼 전체 화면으로 열리고, 아이콘이 생겨요.</li>
+    <li>인터넷이 약하거나 끊겨도 <b>마지막으로 본 일정·화면</b>이 열려요. 받아둔 음원은 그대로 들을 수 있어요.</li>
+    <li>인터넷이 되면 항상 최신 내용으로 바뀌어요.</li>
+  </ul>
+</section>
+
+<section id="faq">
+  <h2>❓ 문제 해결</h2>
+  <details><summary>화면이 예전 그대로예요 / 새 기능이 안 보여요</summary><p>새로고침하면 자동으로 새 버전을 받아요. 그래도 그대로면 브라우저를 완전히 닫았다가 다시 열어 주세요.</p></details>
+  <details><summary>홈에 "내 카드"가 비어 있어요</summary><p>🎤 대사 연습의 6번 카드에 이름·팀, 2번 카드에 배역을 넣어 주세요. 같은 휴대폰·같은 브라우저에서 해야 보여요.</p></details>
+  <details><summary>대사 진도가 다른 휴대폰에 안 보여요</summary><p>진도는 각자 휴대폰에만 기록돼요. 주로 쓰는 휴대폰에서 연습해 주세요.</p></details>
+  <details><summary>저장이 안 돼요 / "지금 저장하는 사람이 많아요"</summary><p>여러 명이 동시에 저장하면 잠깐 바빠요. 화면이 알아서 다시 시도하니 1~2분 뒤에 다시 해 주세요.</p></details>
+  <details><summary>음원·악보가 안 열려요</summary><p>처음 여는 곡은 몇 초 받아와요. 인터넷을 확인하고, 악보·음악 탭의 🔄를 눌러 보세요.</p></details>
+</section>
+
+<footer>킹키부츠 10기 · IF Musical &nbsp;|&nbsp; <a href="./">허브로 돌아가기</a> · <a href="practice-guide.html">대사 연습 설명서</a></footer>
+</main>
+</body>
+</html>

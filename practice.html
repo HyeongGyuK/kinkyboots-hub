@@ -735,10 +735,40 @@ function renderScenes() {
   script.scenes.forEach(s => {
     const ls = script.lines.filter(l => l.scene === s);
     const mine = ls.filter(isMine).length;
-    opts.push(`<option value="${esc(s)}">${mine ? '⭐ ' : ''}${esc(s)}${mine ? ` · 내 대사 ${mine}` : ''}</option>`);
+    const pg = progressOf(s);
+    opts.push(`<option value="${esc(s)}">${mine ? '⭐ ' : ''}${esc(s)}${mine ? ` · 내 대사 ${mine}` : ''}${pg ? ` · 최고 ${pg.best}%` : ''}</option>`);
   });
   sel.innerHTML = opts.join('');
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : 'ALL';
+  publishMine();
+}
+// ── 허브와 같이 쓰는 "내 정보": 이름·팀·배역, 내 장면, 내 넘버, 장면별 진도 (이 기기에만 저장) ──
+const progressOf = sc => { const p = (store.get('progress', {}) || {})[sc]; return p && p.best != null ? p : null; };
+let pubT;
+function publishMine() {
+  clearTimeout(pubT);
+  pubT = setTimeout(() => {
+    try {
+      if (!script.lines.length) return;
+      const scenes = script.scenes.map(sc => ({ scene: sc, n: script.lines.filter(l => l.scene === sc && isMine(l)).length })).filter(x => x.n);
+      const songs = new Set();
+      script.scenes.forEach(sc => { const ls = script.lines.filter(l => l.scene === sc); songSegments(ls).forEach(g => { if (ls.slice(g.start, g.end + 1).some(isMine)) songs.add(g.num); }); });
+      store.set('mySummary', { roles: myRoles, scenes, songs: [...songs].sort((a, b) => a - b), at: Date.now() });
+    } catch (e) {}
+  }, 400);
+}
+function saveProgress(R) {
+  const by = {};
+  R.forEach(r => { const k = r.line.scene; (by[k] = by[k] || []).push(r); });
+  const all = store.get('progress', {}) || {};
+  Object.entries(by).forEach(([sc, rs]) => {
+    const total = script.lines.filter(l => l.scene === sc && isMine(l)).length || rs.length;
+    if (rs.length < Math.min(3, total)) return;   // 너무 조금 한 건 기록하지 않아요
+    const rate = Math.round(rs.filter(r => r.ok).length / rs.length * 100);
+    const p = all[sc] || { best: 0, times: 0 };
+    all[sc] = { best: Math.max(p.best || 0, rate), last: rate, times: (p.times || 0) + 1, at: Date.now(), tried: rs.length, total };
+  });
+  store.set('progress', all);
 }
 function scopeLines() {
   const s = el('scene').value;
@@ -1178,6 +1208,7 @@ async function finish() {
   el('turn').classList.remove('on');
   await stopRecording();
   const R = flow.results, mine = R.length, ok = R.filter(r => r.ok).length;
+  try { saveProgress(R); renderScenes(); } catch (e) {}
   const avg = mine ? (R.reduce((s, r) => s + r.secs, 0) / mine).toFixed(1) : '-';
   const dur = Math.round((Date.now() - flow.started) / 1000);
   el('rMeta').textContent = `${el('pScene').textContent} · 내 배역 ${myRoles.join(', ')} · ${new Date().toLocaleString('ko-KR')}`;
@@ -1588,7 +1619,8 @@ const music = {
     try {
       const j = await gasJSON(CLOUD + '?action=tracks' + (force ? '&fresh=1' : ''));
       this.list = (j.tracks || []).filter(t => t.kind !== 'score'); this.err = j.error || ''; this.ok = !j.error;
-    } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요.'; this.list = this.list || []; }
+      if (this.ok) store.set('tracksList', this.list);
+    } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요.'; this.list = this.list || store.get('tracksList', []) || []; }
     return this.list;
   },
   // 곡 번호 → { ar, mr } (8-1 같은 나눠진 파일은 parts 로)
@@ -2425,5 +2457,6 @@ if (location.protocol.startsWith('http')) {
 }
 }
 </script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>
 </html>

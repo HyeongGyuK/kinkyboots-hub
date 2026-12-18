@@ -13,8 +13,19 @@
 // 사이트 탭 이름 → 시트 탭 이름
 const TABS = {
   schedule: '일정', score: '악보·음악', videos: '연습영상', numbers: '넘버맵',
-  cast: '캐스팅', shows: '공연일정', info: '정보·링크', settings: '기본정보', private: '비공개'
+  cast: '캐스팅', shows: '공연일정', info: '정보·링크', settings: '기본정보', private: '비공개',
+  notes: '연습노트', showday: '공연당일'
 };
+// 새로 생긴 탭: 시트에 없으면 처음 저장할 때 이 머리글로 만들어요
+const NEW_TAB_HEAD = {
+  notes: ['날짜 (date)', '제목 (title)', '내용 (body)', '쓴 사람 (who)', '공지 고정 (pin)', '쓴 시각 (at)'],
+  showday: ['구분 (kind)', '날짜 (date)', '시간 (time)', '내용 (title)', '배역·담당 (who)', '메모 (note)', '순서 (no)']
+};
+const TRASH_TAB = '휴지통';
+const TRASH_HEAD = ['trashId', 'section', 'itemId', 'data', 'deletedAt', 'title'];
+const TRASH_DAYS = 30;
+const BACKUP_FOLDER = '킹키부츠 백업';
+const BACKUP_KEEP = 8;
 const PRIVATE_TABS = ['private'];
 
 const VOICE_TAB = '녹음';
@@ -28,6 +39,7 @@ function doGet(e) {
   if (p.action === 'tracks') return out_(trackList_(p.fresh === '1'));
   if (p.action === 'trackGet') return out_(trackGet_(p.id));
   if (p.action === 'syncList') return out_(syncList_());
+  if (p.action === 'trash') return out_(trashList_());
   return out_(listAll_());
 }
 
@@ -44,6 +56,7 @@ function doPost(e) {
   }
   if (req.action === 'voiceDelete') return withLock_(function () { return voiceDelete_(req.key, req.who); });
   if (req.action === 'syncSave') return withLock_(function () { return syncSave_(req); });
+  if (req.action === 'restore') return withLock_(function () { return restore_(req.trashId); });
   if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
   if (!TABS[req.section]) return out_({ error: '알 수 없는 탭이에요.' });
@@ -118,7 +131,13 @@ function listAll_() {
 }
 
 function save_(section, id, data) {
-  const t = read_(section);
+  let t = read_(section);
+  if (!t.sh && NEW_TAB_HEAD[section]) {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().insertSheet(TABS[section]);
+    sh.getRange(1, 1, 1, NEW_TAB_HEAD[section].length + 1).setValues([NEW_TAB_HEAD[section].concat(['id'])]);
+    sh.setFrozenRows(1);
+    t = read_(section);
+  }
   if (!t.sh) return { error: '시트에 "' + TABS[section] + '" 탭이 없어요.' };
   // 새 필드가 오면 머리글에 열을 추가해요.
   Object.keys(data).forEach(function (k) {
@@ -139,8 +158,66 @@ function remove_(section, id) {
   const rowId = String(id || '').split(':').pop();
   const found = t.rows.filter(function (r) { return r.rowId === rowId; })[0];
   if (!found) return { error: '이미 지워졌거나 찾을 수 없어요.' };
+  // 바로 지우지 않고 "휴지통" 탭에 30일 동안 보관해요 (사이트에서 되돌리기 가능)
+  const d = found.data;
+  trashSheet_().appendRow([Utilities.getUuid().slice(0, 8), section, found.rowId, JSON.stringify(d), String(Date.now()),
+    String(d.title || d.name || d.label || d.role || d.date || '').slice(0, 80)]);
   t.sh.deleteRow(found.row);
   return { ok: true };
+}
+
+// ---------- 휴지통 ----------
+function trashSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(TRASH_TAB);
+  if (!sh) { sh = ss.insertSheet(TRASH_TAB); sh.getRange(1, 1, 1, TRASH_HEAD.length).setValues([TRASH_HEAD]); sh.setFrozenRows(1); }
+  return sh;
+}
+function trashRows_() {
+  const sh = trashSheet_(), v = sh.getDataRange().getDisplayValues(), rows = [];
+  for (let i = 1; i < v.length; i++) if (v[i][0]) rows.push({ row: i + 1, trashId: v[i][0], section: v[i][1], itemId: v[i][2], data: v[i][3], at: Number(v[i][4]) || 0, title: v[i][5] });
+  return { sh: sh, rows: rows };
+}
+function trashList_() {
+  const t = trashRows_(), limit = Date.now() - TRASH_DAYS * 864e5;
+  // 30일 지난 건 정리해요 (아래 행부터 지워야 번호가 안 밀려요)
+  t.rows.filter(function (r) { return r.at && r.at < limit; }).sort(function (a, b) { return b.row - a.row; })
+    .forEach(function (r) { try { t.sh.deleteRow(r.row); } catch (e) {} });
+  return {
+    trash: t.rows.filter(function (r) { return !r.at || r.at >= limit; }).map(function (r) {
+      let data = {}; try { data = JSON.parse(r.data); } catch (e) {}
+      return { trashId: r.trashId, section: r.section, label: TABS[r.section] || r.section, data: data, at: r.at, title: r.title };
+    }).reverse()
+  };
+}
+function restore_(trashId) {
+  const t = trashRows_(), r = t.rows.filter(function (x) { return x.trashId === trashId; })[0];
+  if (!r) return { error: '휴지통에서 찾지 못했어요. 이미 되돌렸을 수 있어요.' };
+  let data = {}; try { data = JSON.parse(r.data); } catch (e) {}
+  const res = save_(r.section, r.section + ':' + r.itemId, data);
+  if (res.error) return res;
+  t.sh.deleteRow(r.row);
+  return { ok: true, id: res.id };
+}
+
+// ---------- 시트 자동 백업 ----------
+// 편집기에서 setupBackup 을 한 번 실행하면, 매주 일요일 새벽에 이 시트의 사본을 드라이브 "킹키부츠 백업" 폴더에 만들어요 (최근 8개 보관).
+function setupBackup() {
+  ScriptApp.getProjectTriggers().forEach(function (tr) { if (tr.getHandlerFunction() === 'backupNow') ScriptApp.deleteTrigger(tr); });
+  ScriptApp.newTrigger('backupNow').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(4).create();
+  backupNow();
+  Logger.log('매주 일요일 새벽 4시에 백업해요. 지금 첫 백업도 만들었어요.');
+}
+function backupNow() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+  const name = ss.getName() + ' 백업 ' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HHmm');
+  DriveApp.getFileById(ss.getId()).makeCopy(name, folder);
+  const files = [], fi = folder.getFiles();
+  while (fi.hasNext()) { const f = fi.next(); if (f.getName().indexOf(ss.getName() + ' 백업') === 0) files.push(f); }
+  files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  files.slice(BACKUP_KEEP).forEach(function (f) { f.setTrashed(true); });
 }
 
 // ---------- 대사 연습 녹음 (구글 드라이브) ----------

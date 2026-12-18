@@ -1,0 +1,39 @@
+// 킹키부츠 허브 — 오프라인 대비
+// 인터넷이 되면 항상 서버의 최신 파일을 받고(그때 한 부 저장), 인터넷이 안 될 때만 저장해 둔 걸 보여줘요.
+// 그래서 예전 버전이 붙잡히는 일이 없어요. 음원·악보·녹음은 각 페이지가 기기 저장소에 따로 보관해요.
+const CACHE = 'kb-hub-v1';
+const LIBS = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//;   // 글꼴만 (외부 도구 파일은 브라우저에 맡겨요)
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png']).catch(() => {})));
+  self.skipWaiting();
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  const same = url.origin === self.location.origin;
+  if (!same && !LIBS.test(req.url)) return;          // 구글 시트·드라이브 요청은 건드리지 않아요
+  if (!same) {                                        // 글꼴: 저장본이 있으면 바로, 없으면 받아서 저장
+    e.respondWith(caches.open(CACHE).then(async c => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const r = await fetch(req); if (r.ok || r.type === 'opaque') c.put(req, r.clone()); return r;
+    }));
+    return;
+  }
+  e.respondWith((async () => {
+    try {
+      const r = req.mode === 'navigate' ? await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : await fetch(req, { cache: 'no-cache' });
+      if (r.ok) { const c = await caches.open(CACHE); c.put(req, r.clone()); }
+      return r;
+    } catch (err) {
+      const c = await caches.open(CACHE);
+      return (await c.match(req)) || (await c.match(req, { ignoreSearch: true })) ||
+        (req.mode === 'navigate' ? (await c.match('index.html')) : undefined) || Response.error();
+    }
+  })());
+});

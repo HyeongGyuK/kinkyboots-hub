@@ -8,19 +8,21 @@ const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 // ---- 탭(섹션) 정의: 필드 = [키, 이름, 입력형식] ----
 const S = {
   schedule: { label:'일정', sort:'date', fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버','text'],['note','메모','textarea']] },
+  notes:    { label:'연습노트', sort:'date', desc:true, hidden:['at'], fields:[['date','날짜','date'],['title','제목 (예: 12/20 연출 노트)','text'],['body','내용','textarea'],['who','쓴 사람','text'],['pin','📌 공지로 맨 위에 고정','check']] },
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
-  videos:   { label:'연습영상', sort:'date', desc:true, drive:true, fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url']] },
+  videos:   { label:'연습영상', sort:'date', desc:true, drive:true, fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url'],['numbers','관련 넘버 (예: 4, 7 — 악보·음악에 연결돼요)','text']] },
   staging:  { label:'동선·대본', custom:true, fields:[] },
   practice: { label:'대사 연습', custom:true, fields:[] },
   cast:     { label:'캐스팅', sort:'no', fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['all','전 팀 공통 (팀 구분 없을 때)','text'],['note','비고','text']] },
   shows:    { label:'공연일정', sort:'date', table:true, fields:[['date','날짜','date'],['time','시간','time'],['venue','장소','text'],['note','메모','text']] },
+  showday:  { label:'공연 당일', sort:'no', fields:[['kind','구분','select:콜타임|리허설·순서|의상|소품|퀵체인지|기타'],['date','날짜 (비우면 매회 공통)','date'],['time','시간 (예: 12:30)','text'],['title','내용','text'],['who','배역·담당 (예: 찰리, 롤라)','text'],['note','메모','textarea'],['no','순서 (정렬용 숫자)','text']] },
   info:     { label:'정보·링크', sort:'label', drive:true, table:true, fields:[['label','항목','text'],['value','내용','text'],['url','링크','url']] },
 };
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const STAGING_V = 1;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
-const PRACTICE_V = 15;
-const MUSIC_V = 1;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 16;
+const MUSIC_V = 2;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';
@@ -53,6 +55,20 @@ const one = sec => of(sec)[0];
 const sorted = sec => { const s = S[sec], k = s.sort, v = x => String((k === 'date' ? iso(x.data[k]) : x.data[k]) ?? ''); return of(sec).slice().sort((a,b) => v(a).localeCompare(v(b), 'ko', {numeric:true}) * (s.desc ? -1 : 1)); };
 const upcoming = () => sorted('schedule').filter(x => { const d = pd(x.data.date); return d && d >= today(); });
 
+// ---- 나 (대사 연습에서 정한 이름·팀·배역, 이 기기에 저장된 진도) ----
+const lp = k => { try { const v = localStorage.getItem('lp-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
+const me = () => ({ name: lp('myName') || '', team: lp('myTeam') || '', sum: lp('mySummary'), prog: lp('progress') || {} });
+const teamWord = t => /^[ABC]$/.test(t || '') ? t + '팀' : '';
+const mentionsTeam = (d, t) => { const w = teamWord(t); return !!w && Object.values(d || {}).some(v => String(v).includes(w)); };
+const NUMS = { 1:'PRICE AND SON · 세상 가장 아름다운 것', 3:'TAKE WHAT YOU GOT', 4:'LAND OF LOLA', 5:"CHARLIE'S SOLILOQUY", 6:'STEP ONE', 7:'SEX IS IN THE HEEL', 8:'THE HISTORY OF WRONG GUYS', 9:"NOT MY FATHER'S SON", 10:'EVERYBODY SAY YEAH', 11:'WHAT A WOMAN WANTS', 12:'IN THIS CORNER', 13:"CHARLIE'S SOLILOQUY (REPRISE)", 14:'SOUL OF A MAN', 15:'HOLD ME IN YOUR HEART', 16:'RAISE YOU UP / JUST BE' };
+const mcode = n => 'M' + String(n).padStart(2, '0');
+const numsIn = v => [...new Set(String(v || '').split(/[^0-9]+/).map(Number).filter(n => NUMS[n]))];
+// 연습노트: 새 글 표시 (이 기기에서 마지막으로 연습노트를 본 뒤에 올라온 글)
+const seenNotes = () => { try { return +localStorage.getItem('hub-notes-seen') || 0; } catch (e) { return 0; } };
+const isNew = i => +(i.data.at || 0) > seenNotes() && (i.data.who || '') !== me().name;
+const newNotes = () => of('notes').filter(isNew);
+const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener" style="text-decoration:underline">${u}</a>`);
+
 function notice(msg) { const n = $('#notice'); n.textContent = msg || ''; n.classList.toggle('hidden', !msg); }
 
 let loading = false;
@@ -84,6 +100,7 @@ function renderHome() {
   $('#hero').innerHTML = `
     <div class="top"><span class="tag">NEXT CALL</span><span class="pill">예정</span>
       <span>${esc(nx ? time(nx) || '시간 미정' : '—')}</span><span>· ${esc(nx?.place || st.venue || '장소 미정')}</span>
+      ${nx && mentionsTeam(nx, me().team) ? `<span class="pill">내 팀 ${esc(teamWord(me().team))} 포함</span>` : ''}
       <span class="pill o">연습 ${nx ? dday(nx.date) : 'D-?'}</span></div>
     <div class="hrow">
       <div class="cal"><small>${d ? d.getMonth()+1+'월' : '—'}</small><strong>${d ? d.getDate() : '--'}</strong><small>${d ? DOW[d.getDay()]+'요일' : ''}</small></div>
@@ -92,9 +109,11 @@ function renderHome() {
       <div class="acts"><a class="btn" href="#score">▶ 넘버 재생</a><a class="btn w" href="#schedule">일정 열기 →</a></div>
     </div>`;
 
+  renderMe(); renderNotesHome();
   $('#scoreMeta').textContent = '15곡 · AR · MR · 악보';
   $('#videoMeta').textContent = `${of('videos').length}개 · 날짜별 아카이브`;
-  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
+  const sd = of('showday').length;
+  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['✎','연습노트',`${of('notes').length}개${newNotes().length ? ` · 새 글 ${newNotes().length}` : ''}`,'notes'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['✓','공연 당일 시트',sd ? `${sd}개 항목` : '콜타임 · 의상 · 소품','showday'],['⚿','정보 · 링크',`${of('info').length}개`,'info']];
   $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1&&idx.length%2?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
 
   $('#venue').textContent = st.venue || '연습실 이름';
@@ -103,6 +122,94 @@ function renderHome() {
   const fo = safeUrl(st.folder); $('#folderBtn').href = fo || '#info'; $('#folderBtn').target = fo ? '_blank' : '';
   const map = safeUrl(st.map); $('#mapBtn').href = map || '#info'; $('#mapBtn').target = map ? '_blank' : '';
 }
+
+function renderMe() {
+  const m = me(), s = m.sum, roles = (s && s.roles) || [];
+  const box = $('#meCard');
+  if (!m.name && !roles.length) {
+    box.innerHTML = `<div class="me-hd"><span class="ic">🙋</span><div><b>내 홈</b><small>대사 연습에서 이름 · 팀 · 배역을 정하면 내 장면, 내 넘버, 대사 진도가 여기에 떠요.</small></div><a class="chip g" href="#practice">설정하러 가기 →</a></div>`;
+    return;
+  }
+  const scenes = (s && s.scenes) || [], prog = m.prog;
+  const rows = scenes.map(x => ({ ...x, p: prog[x.scene] })).sort((a, b) => (a.p ? a.p.best : -1) - (b.p ? b.p.best : -1));
+  const done = rows.filter(x => x.p).length;
+  const avg = done ? Math.round(rows.filter(x => x.p).reduce((a, x) => a + x.p.best, 0) / done) : 0;
+  const songs = ((s && s.songs) || []).filter(n => NUMS[n]);
+  box.innerHTML = `
+    <div class="me-hd"><span class="ic">🙋</span><div><b>${esc(m.name || '이름 미정')}${teamWord(m.team) ? ` · ${esc(teamWord(m.team))}` : ''}</b><small>${roles.length ? esc(roles.join(', ')) : '배역을 아직 안 골랐어요'}</small></div><a class="chip" href="#practice">바꾸기</a></div>
+    ${songs.length ? `<div class="me-sec"><small>🎵 내 넘버 ${songs.length}곡</small><div class="me-chips">${songs.map(n => `<a class="chip" href="#score:${n}">${mcode(n)} ${esc(NUMS[n])}</a>`).join('')}</div></div>` : ''}
+    ${rows.length ? `<div class="me-sec"><small>📈 대사 진도 · 내 장면 ${rows.length}개 중 ${done}개 연습${done ? ` · 평균 최고 ${avg}%` : ''} <span class="blank">(이 기기 기록)</span></small>
+      ${rows.slice(0, 4).map(x => `<button class="prow" data-act="practiceScene" data-scene="${esc(x.scene)}"><span class="pname">${esc(x.scene)}<small>내 대사 ${x.n}줄${x.p ? ` · ${x.p.times}번 연습` : ''}</small></span><span class="pbar"><i style="width:${x.p ? x.p.best : 0}%"></i></span><b>${x.p ? x.p.best + '%' : '아직'}</b></button>`).join('')}
+      ${rows.length > 4 ? `<details><summary class="blank" style="font-size:12px;cursor:pointer;padding:4px 0">나머지 ${rows.length - 4}개 장면</summary>${rows.slice(4).map(x => `<button class="prow" data-act="practiceScene" data-scene="${esc(x.scene)}"><span class="pname">${esc(x.scene)}<small>내 대사 ${x.n}줄</small></span><span class="pbar"><i style="width:${x.p ? x.p.best : 0}%"></i></span><b>${x.p ? x.p.best + '%' : '아직'}</b></button>`).join('')}</details>` : ''}
+      <small class="blank" style="display:block;margin-top:4px">약한 장면이 위에 있어요. 누르면 그 장면으로 대사 연습을 열어요.</small></div>` : ''}`;
+}
+function renderNotesHome() {
+  const all = sortedNotes(), pins = all.filter(i => i.data.pin), rest = all.filter(i => !i.data.pin).slice(0, Math.max(0, 3 - pins.length));
+  const show = [...pins, ...rest], nn = newNotes().length;
+  $('#notesHome').innerHTML = `<div class="nh-hd"><b>✎ 연습노트 · 공지</b>${nn ? `<span class="newb">새 글 ${nn}</span>` : ''}<a class="blank" href="#notes" style="margin-left:auto;font-size:12px">전체 보기 →</a></div>` +
+    (show.length ? show.map(i => `<a class="nh-row" href="#notes"><span>${i.data.pin ? '📌 ' : ''}${isNew(i) ? '<span class="newb">NEW</span> ' : ''}<b>${esc(i.data.title || '제목 없음')}</b></span><small>${esc(fmt(i.data.date))}${i.data.who ? ' · ' + esc(i.data.who) : ''}</small></a>`).join('')
+      : '<div class="blank" style="padding:10px 0 2px;font-size:13px">연습이 끝나면 연출 노트나 수정사항을 남겨 주세요.</div>');
+}
+const sortedNotes = () => of('notes').slice().sort((a, b) => (!!b.data.pin - !!a.data.pin) || String(iso(b.data.date) || '').localeCompare(String(iso(a.data.date) || '')) || (+(b.data.at || 0) - +(a.data.at || 0)));
+
+// ---- 캘린더 (.ics · 구글 캘린더) ----
+const pad2 = n => String(n).padStart(2, '0');
+const hm = t => { const m = String(t || '').match(/(\d{1,2})\s*[:시]\s*(\d{2})?/); return m ? [+m[1], +(m[2] || 0)] : null; };
+function evOf(i) {
+  const d = i.data, dt = pd(d.date); if (!dt) return null;
+  if (i.section === 'shows') return { id: i.id, dt, s: hm(d.time), e: null, title: `🎭 ${C.show || '킹키부츠'} 공연`, place: d.venue || '', desc: d.note || '' };
+  let s = hm(d.start), e = hm(d.end);
+  if (!s) { const r = String(d.title || '').match(/(\d{1,2})\s*~\s*(\d{1,2})시/); if (r) { s = [+r[1] < 9 ? +r[1] + 12 : +r[1], 0]; e = [+r[2] < 9 ? +r[2] + 12 : +r[2], 0]; } }
+  return { id: i.id, dt, s, e, title: `${C.show || '킹키부츠'} · ${d.title || '연습'}`, place: d.place || one('settings')?.data.venue || '', desc: [d.numbers && '진행 ' + d.numbers, d.note].filter(Boolean).join('\n') };
+}
+const ymd = dt => `${dt.getFullYear()}${pad2(dt.getMonth() + 1)}${pad2(dt.getDate())}`;
+const icsEsc = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+function evTimes(ev) {
+  if (!ev.s) { const n = new Date(ev.dt); n.setDate(n.getDate() + 1); return { allDay: true, a: ymd(ev.dt), b: ymd(n) }; }
+  const e = ev.e || [Math.min(23, ev.s[0] + 3), ev.s[1]];
+  return { allDay: false, a: `${ymd(ev.dt)}T${pad2(ev.s[0])}${pad2(ev.s[1])}00`, b: `${ymd(ev.dt)}T${pad2(e[0])}${pad2(e[1])}00` };
+}
+function ics(evs) {
+  const now = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//IF Musical//kinkyboots-hub//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + icsEsc((C.show || '킹키부츠') + ' 연습'),
+    'BEGIN:VTIMEZONE', 'TZID:Asia/Seoul', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0900', 'TZOFFSETTO:+0900', 'TZNAME:KST', 'END:STANDARD', 'END:VTIMEZONE'];
+  evs.forEach(ev => {
+    const t = evTimes(ev);
+    L.push('BEGIN:VEVENT', `UID:${ev.id.replace(/[^\w:-]/g, '')}@kinkyboots-hub`, 'DTSTAMP:' + now,
+      t.allDay ? `DTSTART;VALUE=DATE:${t.a}` : `DTSTART;TZID=Asia/Seoul:${t.a}`, t.allDay ? `DTEND;VALUE=DATE:${t.b}` : `DTEND;TZID=Asia/Seoul:${t.b}`,
+      'SUMMARY:' + icsEsc(ev.title), ev.place ? 'LOCATION:' + icsEsc(ev.place) : '', ev.desc ? 'DESCRIPTION:' + icsEsc(ev.desc) : '', 'END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return L.filter(Boolean).join('\r\n');
+}
+function saveFile(text, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+const gcal = ev => { const t = evTimes(ev); return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(ev.title)}&dates=${t.a}/${t.b}${t.allDay ? '' : '&ctz=Asia/Seoul'}&location=${encodeURIComponent(ev.place)}&details=${encodeURIComponent(ev.desc)}`; };
+function calDialog(it) {
+  if (it) {
+    const ev = evOf(it); if (!ev) return notice('날짜가 없는 일정이에요.');
+    openDialog(`<h2>📅 캘린더에 추가</h2><p style="margin:0 0 12px">${esc(fmt(it.data.date))} · ${esc(ev.title)}${ev.s ? '' : '<br><small class="blank">시간이 없어서 종일 일정으로 들어가요.</small>'}</p>
+      <a class="pbtn" style="display:block;text-align:center;margin-bottom:8px" href="${esc(gcal(ev))}" target="_blank" rel="noopener">구글 캘린더에 추가 (안드로이드·PC)</a>
+      <button type="button" class="pbtn l" style="width:100%" data-act="icsOne" data-id="${esc(it.id)}">아이폰 · 기타 캘린더 (.ics 파일)</button>${buttons('닫기').replace('<button class="mini" value="cancel" formnovalidate>취소</button>', '')}`, async () => {});
+    return;
+  }
+  const evs = [...upcoming(), ...sorted('shows').filter(x => { const d = pd(x.data.date); return d && d >= today(); })].map(evOf).filter(Boolean);
+  openDialog(`<h2>📅 일정을 캘린더에 한 번에 넣기</h2><p style="margin:0 0 12px">남은 연습 <b>${upcoming().length}개</b>와 공연 일정을 파일 하나로 받아요. 파일을 열면 휴대폰 캘린더에 추가돼요.</p>
+    <p class="blank" style="font-size:12.5px;margin:0 0 12px">• 아이폰: 받은 파일을 누르면 "모두 추가"가 떠요.<br>• 안드로이드: 받은 파일을 열고 구글 캘린더를 고르세요. 잘 안 되면 일정마다 📅를 눌러 하나씩 넣을 수 있어요.<br>• 일정이 바뀌면 다시 받아서 넣어 주세요(같은 일정은 덮어써져요).</p>
+    ${buttons(`📥 ${evs.length}개 받기 (.ics)`)}`, async () => { saveFile(ics(evs), `킹키부츠 연습일정 ${ymd(new Date())}.ics`, 'text/calendar'); });
+}
+
+// ---- 휴지통 ----
+async function trashDialog() {
+  openDialog(`<h2>🗑 휴지통</h2><p class="blank" style="font-size:12.5px;margin:0 0 10px">지운 항목은 30일 동안 여기 있어요. 되돌리면 원래 탭으로 돌아가요.</p><div id="trashList" class="trash">불러오는 중…</div>${buttons('닫기').replace('<button class="mini" value="cancel" formnovalidate>취소</button>', '')}`, async () => {});
+  const fill = async () => {
+    let j; try { j = await (await fetch(API + '?action=trash')).json(); } catch (e) { $('#trashList').textContent = '불러오지 못했어요. 잠시 후 다시 해 주세요.'; return; }
+    const list = j.trash || [];
+    if (j.error) { $('#trashList').textContent = j.error; return; }
+    $('#trashList').innerHTML = list.length ? list.map(t => `<div class="trow"><span><b>${esc(t.title || t.data.title || '(제목 없음)')}</b><small>${esc(t.label)} · ${t.at ? new Date(t.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 삭제' : ''}</small></span><button type="button" class="mini" data-act="restore" data-trash="${esc(t.trashId)}">되돌리기</button></div>`).join('') : '<div class="blank" style="padding:12px 0">휴지통이 비어 있어요.</div>';
+  };
+  fill(); trashFill = fill;
+}
+let trashFill = null;
 
 // ---- 섹션 페이지 ----
 const acts = i => authed ? `<span class="acts2"><button class="mini" data-act="edit" data-id="${i.id}">편집</button><button class="mini del" data-act="del" data-id="${i.id}">삭제</button></span>` : '';
@@ -119,8 +226,8 @@ const folderBtn = () => { const f = safeUrl(one('settings')?.data.folder); retur
 // 팀 구분 없는 배역: '전 팀 공통' 칸이 있거나, A·B·C 이름이 모두 같을 때
 const common = d => d.all || (d.a && d.a === d.b && d.a === d.c ? d.a : '');
 const TEAM = [['a','A팀','앙상블 B'],['b','B팀','앙상블 C'],['c','C팀','앙상블 A']];
-let castTeam = 'all';
-try { castTeam = localStorage.getItem('hub-team') || 'all'; } catch (e) {}
+let castTeam = 'all', sdMine = false;
+try { castTeam = localStorage.getItem('hub-team') || ({ A: 'a', B: 'b', C: 'c' })[me().team] || 'all'; sdMine = localStorage.getItem('hub-sdmine') === '1'; } catch (e) {}
 const RENDER = {
   cast: list => {
     const shown = castTeam === 'all' ? TEAM : TEAM.filter(t => t[0] === castTeam);
@@ -133,10 +240,29 @@ const RENDER = {
   },
   schedule: list => list.map(i => { const d = i.data, dt = pd(d.date); return `<div class="row${dt && dt < today() ? ' past' : ''}">
     <div class="cal"><small>${dt ? dt.getMonth()+1+'월' : '—'}</small><strong>${dt ? dt.getDate() : '--'}</strong><small>${dt ? DOW[dt.getDay()] : ''}</small></div>
-    <div class="main"><b>${esc(d.title || '연습')} <span class="blank" style="font-weight:400">${esc(dday(d.date))}</span></b>
-    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small></div>${acts(i)}</div>`; }).join(''),
+    <div class="main"><b>${esc(d.title || '연습')} <span class="blank" style="font-weight:400">${esc(dday(d.date))}</span>${mentionsTeam(d, me().team) ? ` <span class="myteam">내 팀</span>` : ''}</b>
+    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small></div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>` : ''}${acts(i)}</div>`; }).join(''),
   score: list => list.map(i => `<div class="row"><div class="ic">${esc(i.data.no || '♪')}</div><div class="main"><b>${esc(i.data.title || '제목 없음')}</b>${i.data.note ? `<small>${esc(i.data.note)}</small>` : ''}<div>${link(i.data.drive, '악보')} ${link(i.data.audio, '음원')}</div></div>${acts(i)}</div>`).join(''),
-  videos: list => list.map(i => `<div class="row"><div class="main"><b>${esc(i.data.title || '연습 영상')}</b><small>${esc(fmt(i.data.date))}</small><div>${link(i.data.url)}</div></div>${acts(i)}</div>`).join(''),
+  videos: list => list.map(i => `<div class="row"><div class="main"><b>${esc(i.data.title || '연습 영상')}</b><small>${esc(fmt(i.data.date))}</small><div>${link(i.data.url)}${numsIn(i.data.numbers).map(n => `<a class="file" href="#score:${n}">🎵 ${mcode(n)} ${esc(NUMS[n])}</a>`).join(' ')}</div></div>${acts(i)}</div>`).join(''),
+  notes: list => list.slice().sort((a, b) => (!!b.data.pin - !!a.data.pin) || String(iso(b.data.date) || '').localeCompare(String(iso(a.data.date) || '')) || (+(b.data.at || 0) - +(a.data.at || 0))).map(i => `<div class="row note${i.data.pin ? ' pin' : ''}"><div class="main">
+    <b>${i.data.pin ? '📌 ' : ''}${isNew(i) ? '<span class="newb">NEW</span> ' : ''}${esc(i.data.title || '제목 없음')}</b>
+    <small>${esc(fmt(i.data.date))}${i.data.who ? ' · ' + esc(i.data.who) : ''}</small>
+    ${i.data.body ? `<div class="nbody">${linkify(i.data.body)}</div>` : ''}</div>${acts(i)}</div>`).join(''),
+  showday: list => {
+    const KINDS = ['콜타임', '리허설·순서', '의상', '소품', '퀵체인지', '기타'], m = me(), mine = new Set([...((m.sum && m.sum.roles) || []), m.name].filter(Boolean));
+    let checked = {}; try { checked = JSON.parse(localStorage.getItem('hub-check') || '{}'); } catch (e) {}
+    const onlyMine = sdMine && mine.size;
+    const isMineRow = d => [...mine].some(r => String(d.who || '').includes(r));
+    const rows = list.filter(i => !onlyMine || isMineRow(i.data) || !i.data.who);
+    const groups = KINDS.concat([...new Set(rows.map(i => i.data.kind).filter(k => k && !KINDS.includes(k)))]).map(k => [k, rows.filter(i => (i.data.kind || '기타') === k)]).filter(g => g[1].length);
+    const key = x => `${iso(x.data.date) || '0'} ${String(hm(x.data.time) ? pad2(hm(x.data.time)[0]) + pad2(hm(x.data.time)[1]) : '9999')} ${String(x.data.no || '').padStart(4, '0')}`;
+    const grpHtml = groups.map(([k, g]) => `<div class="sd-grp"><div class="sd-k">${esc(k)} <small>${g.length}</small></div>${g.sort((a, b) => key(a).localeCompare(key(b))).map(i => `<div class="row sd${checked[i.id] ? ' done' : ''}${isMineRow(i.data) ? ' minerow' : ''}">
+        <input type="checkbox" class="sdck" data-ck="${i.id}" ${checked[i.id] ? 'checked' : ''} aria-label="준비 완료">
+        <div class="main"><b>${i.data.time ? `<span class="sd-t">${esc(i.data.time)}</span> ` : ''}${esc(i.data.title || '')}</b><small>${esc([i.data.date ? fmt(i.data.date) : '', i.data.who].filter(Boolean).join(' · '))}${i.data.note ? '\n' + esc(i.data.note) : ''}</small></div>${acts(i)}</div>`).join('')}</div>`).join('');
+    if (!list.length) return '<div class="empty">아직 내용이 없어요. 콜타임, 리허설 순서, 배역별 의상·소품·퀵체인지를 <b>+ 추가</b>로 넣어 주세요.<br><small>체크 표시는 각자 휴대폰에만 저장돼서, 공연 전 내 준비물 확인용으로 쓸 수 있어요.</small></div>';
+    return `<div class="teams">${mine.size ? `<button class="team-chip t-all" data-act="sdMine" aria-pressed="${!!onlyMine}">${onlyMine ? '내 배역만 보는 중' : '내 배역만 보기'}</button>` : ''}<span class="blank">☑ 체크는 이 기기에만 저장돼요 (공연 전 내 준비물 확인용)</span>${Object.keys(checked).length ? '<button class="mini" data-act="sdReset">체크 모두 풀기</button>' : ''}</div>` +
+      (grpHtml || '<div class="empty">내 배역에 해당하는 항목이 없어요.</div>');
+  },
 };
 function table(sec, list) {
   const f = S[sec].fields.filter(x => x[2] !== 'url' && x[0] !== 'no' || (sec === 'numbers' && x[0] === 'no'));
@@ -164,9 +290,23 @@ const EMBED = {
     <p class="blank" style="font-size:12.5px;margin:6px 0 0">마이크·녹음은 새 창에서 더 잘 돼요. 위장(ESC)은 연습 화면을 한 번 누른 뒤에 동작해요.</p>
     <iframe class="staging" data-sec="practice" src="practice.html?v=${PRACTICE_V}" title="대사 연습 파트너" allow="microphone; autoplay; display-capture"></iframe>`
 };
-function renderEmbed(sec) {
-  if ($(`#page iframe[data-sec="${sec}"]`)) return;  // 이미 열려 있으면 다시 그리지 않아요 (보던 위치 유지)
-  $('#page').innerHTML = EMBED[sec]();
+function renderEmbed(sec, sub) {
+  let fr = $(`#page iframe[data-sec="${sec}"]`);
+  if (!fr) { $('#page').innerHTML = EMBED[sec](); fr = $(`#page iframe[data-sec="${sec}"]`); }  // 이미 열려 있으면 다시 그리지 않아요 (보던 위치 유지)
+  if (sec === 'staging' && sub) stagingFind(fr, decodeURIComponent(sub));
+}
+// 동선·대본 정리본에서 찾기 (정리본의 검색창에 넣어줘요)
+function stagingFind(fr, q) {
+  let n = 0;
+  const go = () => {
+    try {
+      const doc = fr.contentDocument, box = doc && doc.getElementById('searchInput');
+      if (!box) { if (++n < 40) setTimeout(go, 500); return; }
+      box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+      box.scrollIntoView({ block: 'center' });
+    } catch (e) {}
+  };
+  setTimeout(go, 300);
 }
 function renderStaging() {
   if ($('#page iframe.staging')) return;
@@ -177,39 +317,49 @@ function renderStaging() {
     <iframe class="staging" src="staging.html?v=${STAGING_V}" title="동선·대본 정리본"></iframe>`;
 }
 // 악보·음악: 드라이브의 AR·MR·악보(넘버별) 페이지 + 팀이 올린 링크 목록
-function renderScore() {
+function renderScore(sub) {
   const list = sorted('score');
   const links = `<details class="past-box" ${list.length ? '' : 'open'}><summary>📎 팀이 올린 악보·음원 링크 ${list.length}개</summary>
       <div class="page-hd" style="margin-top:8px">${folderBtn()}${authed ? `<button class="pbtn" data-act="add" data-sec="score">+ 추가</button>` : ''}</div>
       <div class="list">${list.length ? body('score', list) : '<div class="empty">아직 내용이 없어요.</div>'}</div></details>`;
-  if ($('#page iframe[data-sec="score"]')) { $('#scoreLinks').innerHTML = links; return; }
+  const fr = $('#page iframe[data-sec="score"]');
+  if (fr) { $('#scoreLinks').innerHTML = links; if (sub) try { fr.contentWindow.location.hash = 'm=' + sub; } catch (e) {} return; }
   $('#page').innerHTML = `
     <div class="page-hd"><h1>악보·음악<small>넘버별 AR · MR · 악보</small></h1>
       <a class="pbtn l" href="music.html" target="_blank" rel="noopener">↗ 새 창으로 크게 보기</a></div>
-    <iframe class="staging" data-sec="score" src="music.html?v=${MUSIC_V}" title="악보·음악" allow="autoplay"></iframe>
+    <iframe class="staging" data-sec="score" src="music.html?v=${MUSIC_V}${sub ? '#m=' + sub : ''}" title="악보·음악" allow="autoplay"></iframe>
     <div id="scoreLinks">${links}</div>`;
 }
-function renderPage(sec) {
-  if (sec === 'score') return renderScore();
-  if (S[sec].custom) return renderEmbed(sec);
+function renderPage(sec, sub) {
+  if (sec === 'score') return renderScore(sub);
+  if (S[sec].custom) return renderEmbed(sec, sub);
   const s = S[sec], list = sorted(sec);
-  const extra = sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '';
+  const extra = (sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '') +
+    (sec === 'schedule' ? '<button class="pbtn l" data-act="calAll">📅 캘린더에 추가</button>' : '') +
+    `<button class="pbtn l" data-act="trash" title="지운 항목 되돌리기">🗑 휴지통</button>`;
   const priv = '';
   $('#page').innerHTML = `
     <div class="page-hd"><h1>${esc(s.label)}<small>${list.length}개</small></h1>${s.drive ? folderBtn() : ''}${extra}
       ${authed && safeUrl(C.sheetUrl) ? `<a class="pbtn l" href="${esc(C.sheetUrl)}" target="_blank" rel="noopener">📊 시트에서 편집</a>` : ''}${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
     ${priv}
-    <div class="list">${list.length ? body(sec, list) : '<div class="empty">아직 내용이 없어요.</div>'}</div>`;
+    <div class="list">${list.length || sec === 'showday' ? body(sec, list) : '<div class="empty">아직 내용이 없어요.</div>'}</div>`;
+  if (sec === 'notes') { setTimeout(() => { try { localStorage.setItem('hub-notes-seen', String(Date.now())); } catch (e) {} renderTabs(); }, 1500); }
 }
 
 // ---- 라우팅 ----
+// 주소 끝: #score:4 → 악보·음악의 4번, #staging:SONG.4 → 동선·대본에서 찾기
 function render() {
-  const id = location.hash.slice(1);
+  const [id, sub] = location.hash.slice(1).split(/:(.*)/s);
   const cur = S[id] ? id : 'home';
+  renderTabs();
   $('#tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b.dataset.id === cur));
   $('#home').classList.toggle('hidden', cur !== 'home');
   $('#page').classList.toggle('hidden', cur === 'home');
-  if (cur === 'home') renderHome(); else renderPage(cur);
+  if (cur === 'home') renderHome(); else renderPage(cur, sub);
+}
+function renderTabs() {
+  const nn = newNotes().length;
+  $('#tabs').querySelectorAll('button').forEach(b => { if (b.dataset.id === 'notes') b.innerHTML = '연습노트' + (nn ? ` <span class="newb">${nn}</span>` : ''); });
 }
 
 // ---- 대화상자 ----
@@ -242,18 +392,24 @@ function loginDialog() {
 
 function editDialog(sec, item, def) {
   const s = def || S[sec], d = item?.data || {};
+  const def0 = !item && sec === 'notes' ? { date: iso(`${today().getFullYear()}-${today().getMonth() + 1}-${today().getDate()}`), who: me().name } : {};
+  const val = k => d[k] ?? def0[k] ?? '';
   const fields = s.fields.map(([k, l, type]) => type === 'textarea'
-    ? `<label>${esc(l)}<textarea name="${k}">${esc(d[k])}</textarea></label>`
-    : `<label>${esc(l)}<input type="${type}" name="${k}" value="${esc(type === 'date' ? iso(d[k]) : d[k])}"></label>`).join('');
+    ? `<label>${esc(l)}<textarea name="${k}"${k === 'body' ? ' style="min-height:160px"' : ''}>${esc(val(k))}</textarea></label>`
+    : type === 'check' ? `<label class="ckl"><input type="checkbox" name="${k}" value="1" ${val(k) ? 'checked' : ''}> ${esc(l)}</label>`
+    : type.startsWith('select:') ? `<label>${esc(l)}<select name="${k}">${type.slice(7).split('|').map(o => `<option ${o === val(k) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`
+    : `<label>${esc(l)}<input type="${type}" name="${k}" value="${esc(type === 'date' ? iso(val(k)) : val(k))}"></label>`).join('');
   openDialog(`<h2>${esc(s.label)} ${item ? '편집' : '추가'}</h2>${fields}${s.drive ? '<p class="blank" style="font-size:12px;margin:0">파일은 팀 공용 드라이브에 올린 뒤 “링크 복사”한 주소를 붙여넣어 주세요.</p>' : ''}${buttons('저장')}`, async fd => {
     const data = {}; s.fields.forEach(([k]) => { const v = (fd.get(k) || '').trim(); if (v) data[k] = v; });
+    (s.hidden || []).forEach(k => { if (d[k]) data[k] = d[k]; });
+    if (sec === 'notes' && !item) data.at = String(Date.now());
     await api({ action: 'save', section: sec, id: item?.id, data });
     await load();
   });
 }
 
 function deleteDialog(item) {
-  openDialog(`<h2>삭제할까요?</h2><p>“${esc(item.data.title || item.data.name || item.data.label || item.data.role || '이 항목')}” 항목이 지워져요. 되돌릴 수 없어요. (드라이브의 파일은 그대로 남아요.)</p>${buttons('삭제')}`, async () => {
+  openDialog(`<h2>삭제할까요?</h2><p>“${esc(item.data.title || item.data.name || item.data.label || item.data.role || '이 항목')}” 항목을 지워요. 실수로 지웠으면 <b>🗑 휴지통</b>에서 30일 안에 되돌릴 수 있어요. (드라이브의 파일은 그대로 남아요.)</p>${buttons('삭제')}`, async () => {
     await api({ action: 'delete', section: item.section, id: item.id });
     await load();
   });
@@ -268,7 +424,21 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const it = items.find(x => x.id === b.dataset.id), sec = location.hash.slice(1);
   ({ team: () => { castTeam = b.dataset.team; try { localStorage.setItem('hub-team', castTeam); } catch (e) {} render(); }, preview: () => { const box = b.closest('.row, tr')?.querySelector('.pv'); if (box) return box.remove(); const f = document.createElement('div'); f.className = 'pv'; f.innerHTML = `<iframe src="${esc(b.dataset.src)}" allow="autoplay; fullscreen" allowfullscreen></iframe>`; (b.closest('.main, td') || b.parentNode).appendChild(f); }, add: () => editDialog(b.dataset.sec), edit: () => editDialog(it.section, it), del: () => deleteDialog(it), login: loginDialog,
-     settings: () => editDialog('settings', one('settings'), SETTINGS)})[b.dataset.act]?.();
+     settings: () => editDialog('settings', one('settings'), SETTINGS),
+     cal: () => calDialog(it), calAll: () => calDialog(null),
+     icsOne: () => { const x = items.find(y => y.id === b.dataset.id), ev = x && evOf(x); if (ev) saveFile(ics([ev]), `킹키부츠 ${ymd(ev.dt)}.ics`, 'text/calendar'); },
+     trash: trashDialog,
+     restore: async () => { b.disabled = true; b.textContent = '되돌리는 중…'; try { await api({ action: 'restore', trashId: b.dataset.trash }); await load(); b.textContent = '✅ 되돌렸어요'; setTimeout(() => trashFill && trashFill(), 900); } catch (err) { b.disabled = false; b.textContent = '되돌리기'; alert(err.message); } },
+     practiceScene: () => { try { localStorage.setItem('lp-scene', JSON.stringify(b.dataset.scene)); } catch (e) {} const fr = $('#page iframe[data-sec="practice"]'); if (fr) fr.remove(); location.hash = 'practice'; },
+     sdMine: () => { sdMine = !sdMine; try { localStorage.setItem('hub-sdmine', sdMine ? '1' : '0'); } catch (e) {} render(); },
+     sdReset: () => { if (confirm('이 기기의 체크를 모두 풀까요?')) { try { localStorage.removeItem('hub-check'); } catch (e) {} render(); } }})[b.dataset.act]?.();
+});
+document.addEventListener('change', e => {
+  const c = e.target.closest('.sdck'); if (!c) return;
+  let ck = {}; try { ck = JSON.parse(localStorage.getItem('hub-check') || '{}'); } catch (err) {}
+  if (c.checked) ck[c.dataset.ck] = 1; else delete ck[c.dataset.ck];
+  try { localStorage.setItem('hub-check', JSON.stringify(ck)); } catch (err) {}
+  c.closest('.row').classList.toggle('done', c.checked);
 });
 
 // ---- 새 버전 자동 반영 ----
@@ -288,6 +458,23 @@ async function checkUpdate() {
 }
 checkUpdate();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+
+// ---- 휴대폰 앱처럼 설치 (홈 화면에 추가) ----
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+(() => {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let dismissed = false; try { dismissed = localStorage.getItem('hub-install-x') === '1'; } catch (e) {}
+  if (standalone || dismissed) return;
+  const box = $('#installBox'), ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  let ev = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; box.classList.remove('hidden'); });
+  if (ios) { box.classList.remove('hidden'); $('#installBtn').textContent = '방법 보기'; }
+  $('#installBtn').onclick = async () => {
+    if (ev) { ev.prompt(); await ev.userChoice; ev = null; box.classList.add('hidden'); return; }
+    openDialog(`<h2>📲 홈 화면에 추가하기</h2><p>${ios ? '사파리 아래쪽의 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b>를 누르세요.<br><small class="blank">카카오톡에서 열었다면 먼저 오른쪽 아래 메뉴에서 "Safari로 열기"를 해 주세요.</small>' : '브라우저 메뉴(⋮) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누르세요.'}</p><p class="blank" style="font-size:12.5px">설치하면 앱처럼 전체 화면으로 열리고, 인터넷이 약해도 마지막으로 본 일정·대본이 열려요.</p>${buttons('알겠어요').replace('<button class="mini" value="cancel" formnovalidate>취소</button>', '')}`, async () => {});
+  };
+  $('#installX').onclick = () => { box.classList.add('hidden'); try { localStorage.setItem('hub-install-x', '1'); } catch (e) {} };
+})();
 
 // ---- 시작 ----
 $('#show').textContent = C.show || 'KINKY BOOTS';

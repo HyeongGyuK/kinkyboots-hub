@@ -101,6 +101,8 @@ button,select,input{font:inherit;color:inherit}
         <label class="ck"><input type="checkbox" id="follow" checked> 🎼 악보 자동 넘김</label>
       </div>
       <div class="stat" id="dstat" style="margin-top:6px"></div>
+      <div class="kinds" id="links" style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px"></div>
+      <div id="vids"></div>
     </div>
 
     <div class="card" id="scoreCard">
@@ -163,6 +165,28 @@ const NUMS = [
   { n: 16, t: 'RAISE YOU UP / JUST BE', k: '레이즈 유 업 · 저스트 비', act: 2 }
 ];
 const numOf = n => NUMS.find(x => x.n === n);
+// 동선·대본 검색어, 연습 영상 제목에서 찾을 말
+const FIND = { 1: 'PRICE AND SON', 3: 'TAKE WHAT YOU GOT', 4: 'LAND OF LOLA', 5: 'SOLILOQUY', 6: 'STEP ONE', 7: 'SEX IS IN THE HEEL', 8: 'WRONG GUYS', 9: 'FATHER', 10: 'Everybody Say Yeah', 11: 'WHAT A WOMAN', 12: 'IN THIS CORNER', 13: 'SOLILOQUY', 14: 'SOUL OF A MAN', 15: 'HOLD ME', 16: 'RAISE YOU UP' };
+const VRE = { 1: /price\s*and\s*son|세상\s*가장|most\s*beautiful/i, 3: /take\s*what/i, 4: /lola|롤라의?\s*나라|랜드\s*오브/i, 5: /soliloquy|독백/i, 6: /step\s*one|스텝\s*원/i, 7: /sex\s*is|heel|섹스/i, 8: /wrong\s*guys|나쁜\s*남자/i, 9: /father|아버지/i, 10: /everybody|say\s*yeah|세이\s*예/i, 11: /what\s*a\s*woman|여자가\s*원/i, 12: /in\s*this\s*corner|인\s*디스\s*코너/i, 13: /reprise|리프라이즈/i, 14: /soul\s*of|소울/i, 15: /hold\s*me|홀드\s*미/i, 16: /raise\s*you|just\s*be|레이즈|저스트/i };
+const numsIn = v => [...new Set(String(v || '').split(/[^0-9]+/).map(Number).filter(Boolean))];
+const hub = { items: null, async load() {
+  if (!this.items) { try { this.items = JSON.parse(localStorage.getItem('hub-cache') || '[]'); } catch (e) { this.items = []; } }
+  if (!this.fresh && CLOUD) { this.fresh = true; try { const j = await gasJSON(CLOUD); if (j.items) this.items = j.items; } catch (e) {} }
+  return this.items;
+} };
+async function renderVids(n) {
+  const all = (await hub.load()).filter(i => i.section === 'videos');
+  if (DV.n !== n) return;
+  const vs = all.filter(i => numsIn(i.data.numbers).includes(n) || (!i.data.numbers && VRE[n] && VRE[n].test(i.data.title || '')))
+    .sort((a, b) => String(b.data.date || '').localeCompare(String(a.data.date || '')));
+  el('vids').innerHTML = vs.length ? `<div class="stat" style="margin:10px 0 4px">🎬 관련 연습 영상 ${vs.length}개</div>` + vs.slice(0, 8).map(i => `<a class="pb" style="display:inline-block;margin:0 6px 6px 0;text-decoration:none" href="${esc(i.data.url || '#')}" target="_blank" rel="noopener">▶ ${esc(i.data.date || '')} ${esc(i.data.title || '연습 영상')}</a>`).join('')
+    : `<div class="stat" style="margin-top:10px">🎬 연결된 연습 영상이 없어요. 허브 <b>연습영상</b> 탭에서 영상의 "관련 넘버"에 ${n}을 넣으면 여기에 떠요.</div>`;
+}
+function stagingFind(n) {
+  const q = FIND[n] || '';
+  if (window.parent !== window) { try { window.parent.location.hash = 'staging:' + encodeURIComponent(q); return; } catch (e) {} }
+  window.open('index.html#staging:' + encodeURIComponent(q), '_blank');
+}
 const code = n => 'M' + String(n).padStart(2, '0');
 
 // ── 서버 요청 (바쁘면 다시 시도) ──
@@ -216,7 +240,8 @@ const files = {
     try {
       const j = await gasJSON(CLOUD + '?action=tracks' + (force ? '&fresh=1' : ''));
       this.list = j.tracks || []; this.err = j.error || ''; this.ok = !j.error;
-    } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요.'; }
+      if (this.ok) store.set('mTracks', this.list);
+    } catch (e) { this.ok = false; this.err = '인터넷 연결을 확인해 주세요. (기기에 받아둔 곡은 들을 수 있어요)'; this.list = store.get('mTracks', []) || []; }
     const by = {};
     this.list.forEach(t => {
       const m = t.name.match(/^\s*(\d+)(?:\s*-\s*(\d+))?\s*[.)_ -]/);
@@ -373,6 +398,10 @@ async function openDetail(n, force) {
   const my = ++DV.token;
   window.scrollTo(0, 0);
   renderKinds(); ui();
+  el('links').innerHTML = `<button class="pb" id="stgBtn">📜 동선·대본에서 이 넘버 찾기</button><button class="pb" id="prBtn">🎤 이 넘버 대사·노래 연습</button>`;
+  el('stgBtn').onclick = () => stagingFind(n);
+  el('prBtn').onclick = () => { if (window.parent !== window) { try { window.parent.location.hash = 'practice'; return; } catch (e) {} } window.open('practice.html', '_blank'); };
+  el('vids').innerHTML = ''; renderVids(n);
   el('pchips').innerHTML = ''; el('syncStat').textContent = ''; el('pgNow').textContent = '—';
   const o = files.by[n];
   if (!o || !o.score) { el('pages').innerHTML = `<div class="empty">${files.ok === false ? '드라이브를 불러오지 못했어요.' : '이 넘버의 악보가 드라이브에 없어요.'}</div>`; return; }
@@ -531,5 +560,6 @@ window.addEventListener('hashchange', route);
 (async () => { renderList(); await files.load(); renderStat(); route(); })();
 }
 </script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>
 </html>
