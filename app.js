@@ -418,6 +418,7 @@ function deleteDialog(item) {
 // ---- 이벤트 ----
 $('#tabs').innerHTML = TABS.map(([id, l]) => `<button role="tab" data-id="${id}">${l}</button>`).join('');
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.id === 'home') { history.pushState(null, '', location.pathname); render(); } else location.hash = b.dataset.id; });
+$('#homeLink').addEventListener('click', e => { e.preventDefault(); history.pushState(null, '', location.pathname); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 window.addEventListener('hashchange', render);
 window.addEventListener('popstate', render);
 document.addEventListener('click', e => {

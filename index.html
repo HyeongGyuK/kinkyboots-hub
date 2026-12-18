@@ -28,6 +28,7 @@ header{position:sticky;top:0;z-index:5;background:#ffffffeb;backdrop-filter:blur
 header .wrap{display:flex;align-items:center;gap:10px;height:56px}
 .logo{width:34px;height:34px;border-radius:9px;background:var(--dark);color:#f1efe9;display:grid;place-items:center;font:600 13px "Playfair Display",serif}
 .brand{font:600 19px "Playfair Display",serif;letter-spacing:.02em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.homelink{display:flex;align-items:center;gap:10px;flex:1;min-width:0;border-radius:10px}.homelink:hover .brand span{text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:4px}
 .brand small{font:500 12px "Noto Sans KR",sans-serif;color:var(--mute);letter-spacing:0;margin-left:4px}
 .lock{border:1px solid var(--line);background:var(--card);border-radius:20px;padding:7px 12px;font-size:12px;display:flex;gap:6px;align-items:center}
 .lock.on{background:var(--goldbg);border-color:var(--goldline)}
@@ -181,8 +182,10 @@ textarea{min-height:80px;resize:vertical}
 <body>
 <header>
   <div class="wrap">
-    <div class="logo" id="logo">IF</div>
-    <div class="brand"><span id="show">KINKY BOOTS</span><small id="troupe">IF Musical</small></div>
+    <a class="homelink" id="homeLink" href="./" aria-label="홈으로">
+      <div class="logo" id="logo">IF</div>
+      <div class="brand"><span id="show">KINKY BOOTS</span><small id="troupe">IF Musical</small></div>
+    </a>
   </div>
 </header>
 <div class="wrap">
@@ -217,7 +220,7 @@ textarea{min-height:80px;resize:vertical}
 
 <dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
 
-<script src="config.js?v=25"></script>
-<script src="app.js?v=25"></script>
+<script src="config.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
