@@ -169,7 +169,15 @@ details.tp{border-top:1px solid var(--line)}details.tp summary{display:grid;grid
 .row.sd.done .main{opacity:.45;text-decoration:line-through}.row.minerow{background:#fffaf0}
 .sd-t{font:600 13px ui-monospace,monospace;background:var(--goldbg);border:1px solid var(--goldline);border-radius:6px;padding:0 6px}
 /* 휴지통 */
-.trash{max-height:52vh;overflow:auto}.trow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.trow>span{flex:1}.trow b{display:block;font-size:14px}.trow small{font-size:12px;color:var(--mute)}
+.trash{max-height:52vh;overflow:auto}
+.marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.marks:empty{display:none}
+.mk{font:inherit;font-size:12.5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px;cursor:pointer;color:inherit}
+.mk b{font-variant-numeric:tabular-nums;color:#b23a2b;margin-right:2px}.mk.add{border-style:dashed;color:var(--mute)}
+.logday{font-size:12px;font-weight:700;color:var(--mute);margin:12px 0 2px}
+.logrow{align-items:flex-start}.logrow a{text-decoration:underline}
+.logdet{font-size:12px;color:#55504a;margin-top:2px}.logdet b{display:inline;font-size:12px;margin-right:4px}
+.logact{display:inline-block;font-size:11px;font-weight:800;border-radius:6px;padding:0 6px;margin-right:4px;background:#ece8df;color:#4a443b;vertical-align:1px}
+.logact.a-추가{background:#e3f3e6;color:#1f6b33}.logact.a-삭제{background:#fbe3df;color:#a3291c}.logact.a-수정{background:#fff1cf;color:#7a5600}.logact.a-복원{background:#e2ecfb;color:#21508f}.trow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.trow>span{flex:1}.trow b{display:block;font-size:14px}.trow small{font-size:12px;color:var(--mute)}
 label.ckl{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)}label.ckl input{width:20px;height:20px;margin:0}
 select{display:block;width:100%;margin-top:4px;font:16px "Noto Sans KR",sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .install{display:flex;align-items:center;gap:12px;background:var(--goldbg);border:1px solid var(--goldline);border-radius:16px;padding:12px 16px;font-size:13px}
@@ -236,7 +244,7 @@ textarea{min-height:80px;resize:vertical}
 
 <dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
 
-<script src="config.js?v=27"></script>
-<script src="app.js?v=27"></script>
+<script src="config.js?v=28"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

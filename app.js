@@ -10,19 +10,20 @@ const S = {
   schedule: { label:'일정', sort:'date', fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버 (예: 4, 7 또는 Land of Lola)','text'],['note','메모','textarea']] },
   notes:    { label:'연습노트', sort:'date', desc:true, hidden:['at'], fields:[['date','날짜','date'],['title','제목 (예: 12/20 연출 노트)','text'],['body','내용','textarea'],['who','쓴 사람','text'],['pin','📌 공지로 맨 위에 고정','check']] },
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
-  videos:   { label:'연습영상', sort:'date', desc:true, drive:true, hidden:['src','web','notion'], fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url'],['numbers','관련 넘버 (예: 4, 7 — 악보·음악에 연결돼요)','text']] },
+  videos:   { label:'연습영상', sort:'date', desc:true, drive:true, hidden:['src','web','notion'], fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url'],['numbers','관련 넘버 (예: 4, 7 — 악보·음악에 연결돼요)','text'],['marks','구간 메모 (한 줄에 하나씩, 예: 2:30 Lola 등장)','textarea']] },
   staging:  { label:'동선·대본', custom:true, fields:[] },
   practice: { label:'대사 연습', custom:true, fields:[] },
   cast:     { label:'캐스팅', sort:'no', fields:[['no','순서','text'],['role','배역','text'],['a','A팀 (앙상블 B)','text'],['b','B팀 (앙상블 C)','text'],['c','C팀 (앙상블 A)','text'],['all','전 팀 공통 (팀 구분 없을 때)','text'],['note','비고','text']] },
   shows:    { label:'공연일정', sort:'date', table:true, fields:[['date','날짜','date'],['time','시간','time'],['venue','장소','text'],['note','메모','text']] },
   feedback: { label:'건의함', hideTab:true, sort:'date', desc:true, hidden:['at'], fields:[['kind','종류','select:문제 신고|건의|질문'],['title','제목 (예: 아이폰에서 녹음이 안 돼요)','text'],['body','자세히 (어느 화면에서, 무엇을 눌렀더니 어떻게 됐는지)','textarea'],['who','이름','text'],['device','기기 (예: 아이폰 15 사파리)','text'],['status','처리','select:접수|확인 중|해결'],['date','날짜','date']] },
   showday:  { label:'공연 당일', sort:'no', fields:[['kind','구분','select:콜타임|리허설·순서|의상|소품|퀵체인지|기타'],['date','날짜 (비우면 매회 공통)','date'],['time','시간 (예: 12:30)','text'],['title','내용','text'],['who','배역·담당 (예: 찰리, 롤라)','text'],['note','메모','textarea'],['no','순서 (정렬용 숫자)','text']] },
+  archive:  { label:'공연 기록', hideTab:true, sort:'date', desc:true, fields:[['kind','종류','select:사진·영상|커튼콜·순서|후기|자료|기타'],['date','날짜','date'],['title','제목 (예: 1/30 첫공 사진)','text'],['url','링크 (구글 포토·드라이브·유튜브)','url'],['body','내용','textarea'],['who','올린 사람','text']] },
   info:     { label:'정보·링크', sort:'label', drive:true, table:true, fields:[['label','항목','text'],['value','내용','text'],['url','링크','url']] },
 };
 const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','text'],['director','팀 · 연출','text'],['map','지도 링크','url'],['folder','팀 공용 드라이브 폴더 링크','url'],['m_label','D-day 항목 이름 (예: 중간 점검)','text'],['m_date','D-day 항목 날짜','date']] };
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
-const STAGING_V = 2;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
-const PRACTICE_V = 17;
+const STAGING_V = 3;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
+const PRACTICE_V = 18;
 const MUSIC_V = 2;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).filter(([k,v]) => !v.hideTab).map(([k,v]) => [k, v.label])];
 
@@ -33,7 +34,7 @@ try { pw = sessionStorage.getItem('hub-pw') || ''; } catch (e) {}
 async function api(body) {
   for (let n = 0; ; n++) {
     let j = null;
-    try { const r = await fetch(API, { method: 'POST', body: JSON.stringify({ ...body, pw }) }); j = JSON.parse(await r.text()); }
+    try { const r = await fetch(API, { method: 'POST', body: JSON.stringify({ who: me().name || '', ...body, pw }) }); j = JSON.parse(await r.text()); }
     catch (e) { if (e instanceof TypeError || n >= 3) throw e; }   // 응답이 깨졌으면(서버 한도 초과) 다시
     if (j && !(j.error && j.retry)) { if (j.error) throw new Error(j.error); return j; }
     if (n >= 3) throw new Error(j?.error || '서버가 바빠요. 잠시 후 다시 시도해 주세요.');
@@ -122,8 +123,8 @@ function renderHome() {
   $('#scoreMeta').textContent = '15곡 · AR · MR · 악보';
   $('#videoMeta').textContent = `${of('videos').length}개 · 날짜별 아카이브`;
   const sd = of('showday').length;
-  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['✎','연습노트',`${of('notes').length}개${newNotes().length ? ` · 새 글 ${newNotes().length}` : ''}`,'notes'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['✓','공연 당일 시트',sd ? `${sd}개 항목` : '콜타임 · 의상 · 소품','showday'],['⚿','정보 · 링크',`${of('info').length}개`,'info'],['💬','건의함 · 문제 신고',`${of('feedback').filter(x => x.data.status !== '해결').length}건 처리 중`,'feedback']];
-  $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1&&idx.length%2?' full':''}" href="#${h}"><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
+  const idx = [['▦','연습 일정',`${up.length}회 예정`,'schedule'],['✎','연습노트',`${of('notes').length}개${newNotes().length ? ` · 새 글 ${newNotes().length}` : ''}`,'notes'],['◫','동선 · 대본','10기 정리본 v3','staging'],['🎤','대사 연습','상대역 읽어주기 · 채점 · 녹음','practice'],['♙','캐스팅 표',`배역 ${of('cast').length}개 · A/B/C팀`,'cast'],['▤','공연 · 정기일정',shows.map(x=>fmt(x.data.date).replace(/\(.\)/,'')).join(' · ')||'—','shows'],['✓','공연 당일 시트',sd ? `${sd}개 항목` : '콜타임 · 의상 · 소품','showday'],['⚿','정보 · 링크',`${of('info').length}개`,'info'],['💬','건의함 · 문제 신고',`${of('feedback').filter(x => x.data.status !== '해결').length}건 처리 중`,'feedback'],['🎞','공연 기록',of('archive').length ? `${of('archive').length}개 · 사진 · 커튼콜 · 후기` : '공연 후 사진 · 후기 모아두기','archive'],['🕘','변경 기록','누가 무엇을 고쳤는지','log']];
+  $('#index').innerHTML = idx.map(([i,n,m,h],k) => `<a class="item${k===idx.length-1&&idx.length%2?' full':''}" ${h === 'log' ? 'href="#" data-act="changelog"' : `href="#${h}"`}><span class="ic">${i}</span><b>${n}</b><small>${esc(m)}</small><small>→</small></a>`).join('');
 
   $('#venue').textContent = st.venue || '연습실 이름';
   $('#venue').classList.toggle('blank', !st.venue);
@@ -276,11 +277,113 @@ async function trashDialog() {
 }
 let trashFill = null;
 
+// ---- 카톡 등으로 공유 ----
+const siteUrl = h => location.origin + location.pathname + (h ? '#' + h : '');
+function shareText(i) {
+  const d = i.data, sec = i.section;
+  if (sec === 'notes') return `[킹키부츠 연습노트] ${d.pin ? '📌 ' : ''}${d.title || ''}\n${[fmt(d.date), d.who].filter(Boolean).join(' · ')}\n\n${d.body || ''}`;
+  if (sec === 'schedule') return `[킹키부츠 연습 일정] ${fmt(d.date)} ${time(d)}\n${d.title || '연습'}${d.place ? ' · ' + d.place : ''}${schedNums(d).length ? '\n🎵 ' + schedNums(d).map(n => mcode(n) + ' ' + NUMS[n]).join(', ') : ''}${d.note ? '\n' + d.note : ''}`;
+  if (sec === 'showday') return `[공연 당일 · ${d.kind || '기타'}] ${d.time ? d.time + ' ' : ''}${d.title || ''}${d.who ? ' (' + d.who + ')' : ''}${d.date ? ' · ' + fmt(d.date) : ''}${d.note ? '\n' + d.note : ''}`;
+  if (sec === 'videos') return `[킹키부츠 연습영상] ${fmt(d.date)} ${d.title || ''}\n${d.url || ''}${d.marks ? '\n' + parseMarks(d.marks).map(m => '⏱ ' + m.t + ' ' + m.label).join('\n') : ''}`;
+  if (sec === 'archive') return `[킹키부츠 공연 기록] ${d.title || ''}${d.date ? ' · ' + fmt(d.date) : ''}\n${d.url || ''}${d.body ? '\n' + d.body : ''}`;
+  return `${d.title || ''}`;
+}
+async function shareOut(text, hash) {
+  const url = siteUrl(hash);
+  try { if (navigator.share) { await navigator.share({ text: text + '\n\n' + url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + '\n\n' + url); notice('📋 복사했어요. 카톡 대화방에 붙여넣기 하세요.'); }
+  catch (e) { openDialog(`<h2>📤 공유할 내용</h2><p class="blank" style="font-size:12.5px;margin:0 0 8px">아래 글을 길게 눌러 복사한 뒤 카톡에 붙여넣으세요.</p><textarea style="min-height:200px" readonly>${esc(text + '\n\n' + url)}</textarea>${buttons('닫기').replace('<button class="mini" value="cancel" formnovalidate>취소</button>', '')}`, async () => {}); return; }
+  setTimeout(() => notice(''), 3500);
+}
+const shareBtn = i => `<button class="mini" data-act="share" data-id="${i.id}" aria-label="카톡 등으로 공유" title="카톡 등으로 공유">📤</button>`;
+function showdayShareAll() {
+  const KINDS = ['콜타임', '리허설·순서', '의상', '소품', '퀵체인지', '기타'], list = of('showday');
+  if (!list.length) return notice('공연 당일 시트가 비어 있어요.');
+  const key = x => `${iso(x.data.date) || '0'} ${hm(x.data.time) ? pad2(hm(x.data.time)[0]) + pad2(hm(x.data.time)[1]) : '9999'} ${String(x.data.no || '').padStart(4, '0')}`;
+  const kinds = KINDS.concat([...new Set(list.map(i => i.data.kind).filter(k => k && !KINDS.includes(k)))]);
+  const txt = '[킹키부츠 공연 당일 시트]\n' + kinds.map(k => { const g = list.filter(i => (i.data.kind || '기타') === k).sort((a, b) => key(a).localeCompare(key(b))); return g.length ? `\n■ ${k}\n` + g.map(i => `· ${i.data.time ? i.data.time + ' ' : ''}${i.data.title || ''}${i.data.who ? ' (' + i.data.who + ')' : ''}${i.data.date ? ' ' + fmt(i.data.date) : ''}${i.data.note ? ' — ' + i.data.note.replace(/\n/g, ' ') : ''}`).join('\n') : ''; }).join('');
+  shareOut(txt, 'showday');
+}
+
+// ---- 영상 구간 메모 ("2:30 Lola 등장") ----
+const secOf = t => { const p = String(t).split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; };
+const tOf = n => { n = Math.max(0, Math.round(n)); const h = Math.floor(n / 3600), m = Math.floor(n % 3600 / 60), x = n % 60; return h ? `${h}:${pad2(m)}:${pad2(x)}` : `${m}:${pad2(x)}`; };
+function parseMarks(t) {
+  return String(t || '').split(/\r?\n/).map(l => { const m = l.trim().match(/^((?:\d{1,2}:)?\d{1,2}:\d{2})\s*[-–·.)]?\s*(.*)$/); return m ? { s: secOf(m[1]), t: tOf(secOf(m[1])), label: m[2].trim() } : null; }).filter(Boolean).sort((a, b) => a.s - b.s);
+}
+const ytTime = new WeakMap();   // 미리보기로 재생 중인 유튜브의 현재 위치 (구간 추가할 때 자동으로 채워요)
+window.addEventListener('message', e => {
+  let host = ''; try { host = new URL(e.origin).hostname; } catch (err) { return; }
+  if (!/youtube(-nocookie)?\.com$/.test(host)) return;
+  let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (err) { return; }
+  const t = d && d.info && d.info.currentTime;
+  if (typeof t !== 'number') return;
+  document.querySelectorAll('.pv iframe').forEach(f => { if (f.contentWindow === e.source) ytTime.set(f, t); });
+});
+function ytListen(f) { f.addEventListener('load', () => { try { f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'hub', channel: 'widget' }), '*'); } catch (e) {} }); }
+function openPreview(row, src) {
+  const old = row.querySelector('.pv'); if (old) old.remove();
+  const f = document.createElement('div'); f.className = 'pv';
+  f.innerHTML = `<iframe src="${esc(src)}" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`;
+  (row.querySelector('.main') || row).appendChild(f);
+  if (/youtube/.test(src)) ytListen(f.querySelector('iframe'));
+  return f;
+}
+function seekVideo(it, s, row) {
+  const y = ytId(it.data.url);
+  if (!y) { notice(`이 영상은 유튜브가 아니라서 바로 이동이 안 돼요. 재생한 뒤 ${tOf(s)}로 옮겨 주세요.`); setTimeout(() => notice(''), 5000); const pv = previewSrc(it.data.url); if (pv && !row.querySelector('.pv')) openPreview(row, pv); return; }
+  const fr = row.querySelector('.pv iframe');
+  if (fr && /youtube/.test(fr.src)) {
+    try { fr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [s, true] }), '*'); fr.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: [] }), '*'); return; } catch (e) {}
+  }
+  openPreview(row, `https://www.youtube.com/embed/${y}?enablejsapi=1&playsinline=1&autoplay=1&start=${Math.floor(s)}&origin=${encodeURIComponent(location.origin)}`);
+}
+function markDialog(it, row) {
+  const fr = row && row.querySelector('.pv iframe'), cur = fr ? ytTime.get(fr) : null;
+  openDialog(`<h2>⏱ 구간 메모 추가</h2><p class="blank" style="font-size:12.5px;margin:0 0 10px">${esc(it.data.title || '')}${cur != null ? '<br>지금 재생 중인 위치를 채워 뒀어요.' : '<br>▶ 미리보기로 재생하다가 누르면 지금 위치가 자동으로 들어가요.'}</p>
+    <label>시간 (예: 2:30)<input name="t" value="${cur != null ? tOf(cur) : ''}" placeholder="2:30" inputmode="numeric" required></label>
+    <label>메모<input name="label" placeholder="예: Lola 등장 / 2막 엔딩 동선 수정"></label>${buttons('추가')}`, async fd => {
+    const t = String(fd.get('t') || '').trim().replace(/[.;]/g, ':').replace(/^(\d+)$/, '0:$1');
+    if (!/^(\d{1,2}:)?\d{1,2}:\d{2}$/.test(t)) throw new Error('시간은 2:30 처럼 분:초로 써 주세요.');
+    const label = String(fd.get('label') || '').trim();
+    const lines = String(it.data.marks || '').split(/\r?\n/).filter(l => l.trim()).concat([`${tOf(secOf(t))} ${label}`.trim()]);
+    const marks = parseMarks(lines.join('\n')).map(m => `${m.t} ${m.label}`.trim()).join('\n');
+    await api({ action: 'save', section: 'videos', id: it.id, data: { ...it.data, marks } });
+    await load();
+  });
+}
+
+// ---- 변경 기록 ----
+const fieldLabel = (sec, k) => { const f = ((S[sec] || (sec === 'settings' ? SETTINGS : null) || {}).fields || []).find(x => x[0] === k); return f ? f[1].replace(/\s*\(.*\)\s*$/, '') : k; };
+let logCache = [], logSec = 'all';
+async function changelogDialog() {
+  openDialog(`<h2>🕘 변경 기록</h2><p class="blank" style="font-size:12.5px;margin:0 0 8px">사이트에서 추가·수정·삭제한 내용이 최근 순서로 남아요. 지운 건 🗑 휴지통에서 되돌릴 수 있어요.</p>
+    <div class="teams" id="logChips" style="margin:0 0 8px"></div><div id="logList" class="trash">불러오는 중…</div>${buttons('닫기').replace('<button class="mini" value="cancel" formnovalidate>취소</button>', '')}`, async () => {});
+  try { const j = await (await fetch(API + '?action=changelog&n=400')).json(); logCache = j.log || []; if (j.error) throw new Error(j.error); }
+  catch (e) { $('#logList').textContent = '불러오지 못했어요. 잠시 후 다시 해 주세요.'; return; }
+  logFill();
+}
+function logFill() {
+  const secs = [...new Set(logCache.map(x => x.section))];
+  if (!secs.includes(logSec)) logSec = 'all';
+  $('#logChips').innerHTML = [['all', '전체'], ...secs.map(k => [k, logCache.find(x => x.section === k).label])].map(([k, l]) => `<button type="button" class="team-chip t-all" data-act="logSec" data-sec="${esc(k)}" aria-pressed="${logSec === k}">${esc(l)}</button>`).join('');
+  const list = logCache.filter(x => logSec === 'all' || x.section === logSec);
+  let day = '';
+  const dv = (k, v) => k === 'date' ? (v ? fmt(v) : '(없음)') : k === 'pin' ? (v ? '고정' : '해제') : (v === '' ? '(없음)' : v);
+  $('#logList').innerHTML = list.length ? list.map(x => {
+    const dt = new Date(x.at), dk = dt.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' });
+    const head = dk !== day ? `<div class="logday">${esc(day = dk)}</div>` : '';
+    const det = x.detail && typeof x.detail === 'object' ? Object.entries(x.detail).map(([k, [a, b]]) => `<div class="logdet"><b>${esc(fieldLabel(x.section, k))}</b> ${k === 'body' || k === 'marks' || k === 'note' ? '내용 바뀜' : `${esc(dv(k, a))} → ${esc(dv(k, b))}`}</div>`).join('') : '';
+    const go = S[x.section] ? `#${x.section}` : x.section === 'staging' ? '#staging' : '';
+    return head + `<div class="trow logrow"><span><b><span class="logact a-${esc(x.action)}">${esc(x.action)}</span> ${go ? `<a href="${go}" data-act="logGo">${esc(x.label)}</a>` : esc(x.label)}${x.title ? ' · ' + esc(x.title) : ''}</b><small>${dt.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} · ${esc(x.who || '이름 없음')}</small>${det}</span></div>`;
+  }).join('') : '<div class="blank" style="padding:12px 0">아직 기록이 없어요.</div>';
+}
+
 // ---- 섹션 페이지 ----
 const acts = i => authed ? `<span class="acts2"><button class="mini" data-act="edit" data-id="${i.id}">편집</button><button class="mini del" data-act="del" data-id="${i.id}">삭제</button></span>` : '';
 const driveId = u => (String(u || '').match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{10,})/) || [])[1];
 const ytId = u => (String(u || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{11})/) || [])[1];
-const previewSrc = u => { const d = driveId(u), y = ytId(u); return d ? `https://drive.google.com/file/d/${d}/preview` : y ? `https://www.youtube.com/embed/${y}` : ''; };
+const previewSrc = u => { const d = driveId(u), y = ytId(u); return d ? `https://drive.google.com/file/d/${d}/preview` : y ? `https://www.youtube.com/embed/${y}?enablejsapi=1&playsinline=1&origin=${encodeURIComponent(location.origin)}` : ''; };
 const link = (u, label) => {
   if (!safeUrl(u)) return '';
   const pv = previewSrc(u);
@@ -306,13 +409,16 @@ const RENDER = {
   schedule: list => list.map(i => { const d = i.data, dt = pd(d.date); return `<div class="row${dt && dt < today() ? ' past' : ''}">
     <div class="cal"><small>${dt ? dt.getMonth()+1+'월' : '—'}</small><strong>${dt ? dt.getDate() : '--'}</strong><small>${dt ? DOW[dt.getDay()] : ''}</small></div>
     <div class="main"><b>${esc(d.title || '연습')} <span class="blank" style="font-weight:400">${esc(dday(d.date))}</span>${mentionsTeam(d, me().team) ? ` <span class="myteam">내 팀</span>` : ''}</b>
-    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small>${schedNums(d).length ? `<div class="numrow">${numChips(schedNums(d))}</div>` : ''}</div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>` : ''}${acts(i)}</div>`; }).join(''),
+    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small>${schedNums(d).length ? `<div class="numrow">${numChips(schedNums(d))}</div>` : ''}</div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>${shareBtn(i)}` : ''}${acts(i)}</div>`; }).join(''),
   score: list => list.map(i => `<div class="row"><div class="ic">${esc(i.data.no || '♪')}</div><div class="main"><b>${esc(i.data.title || '제목 없음')}</b>${i.data.note ? `<small>${esc(i.data.note)}</small>` : ''}<div>${link(i.data.drive, '악보')} ${link(i.data.audio, '음원')}</div></div>${acts(i)}</div>`).join(''),
-  videos: list => list.map(i => `<div class="row"><div class="main"><b>${esc(i.data.title || '연습 영상')}</b><small>${esc(fmt(i.data.date))}</small><div>${link(i.data.url)}${numsIn(i.data.numbers).map(n => `<a class="file" href="#score:${n}">🎵 ${mcode(n)} ${esc(NUMS[n])}</a>`).join(' ')}</div></div>${acts(i)}</div>`).join(''),
+  videos: list => list.map(i => { const mk = parseMarks(i.data.marks); return `<div class="row" data-row="${i.id}"><div class="main"><b>${esc(i.data.title || '연습 영상')}</b><small>${esc(fmt(i.data.date))}</small><div>${link(i.data.url)}${numsIn(i.data.numbers).map(n => `<a class="file" href="#score:${n}">🎵 ${mcode(n)} ${esc(NUMS[n])}</a>`).join(' ')}</div>
+    <div class="marks">${mk.map(m => `<button class="mk" data-act="seek" data-id="${i.id}" data-s="${m.s}"><b>${m.t}</b> ${esc(m.label)}</button>`).join('')}${authed && safeUrl(i.data.url) ? `<button class="mk add" data-act="markAdd" data-id="${i.id}">＋ 구간 메모</button>` : ''}</div></div>${shareBtn(i)}${acts(i)}</div>`; }).join(''),
+  archive: list => { const KINDS = ['사진·영상', '커튼콜·순서', '후기', '자료', '기타']; const groups = KINDS.concat([...new Set(list.map(i => i.data.kind).filter(k => k && !KINDS.includes(k)))]).map(k => [k, list.filter(i => (i.data.kind || '기타') === k)]).filter(g => g[1].length);
+    return groups.map(([k, g]) => `<div class="sd-grp"><div class="sd-k">${esc(k)} <small>${g.length}</small></div>${g.map(i => `<div class="row note"><div class="main"><b>${esc(i.data.title || '제목 없음')}</b><small>${esc([i.data.date ? fmt(i.data.date) : '', i.data.who].filter(Boolean).join(' · '))}</small>${i.data.body ? `<div class="nbody">${linkify(i.data.body)}</div>` : ''}<div>${link(i.data.url)}</div></div>${shareBtn(i)}${acts(i)}</div>`).join('')}</div>`).join(''); },
   notes: list => list.slice().sort((a, b) => (!!b.data.pin - !!a.data.pin) || String(iso(b.data.date) || '').localeCompare(String(iso(a.data.date) || '')) || (+(b.data.at || 0) - +(a.data.at || 0))).map(i => `<div class="row note${i.data.pin ? ' pin' : ''}"><div class="main">
     <b>${i.data.pin ? '📌 ' : ''}${isNew(i) ? '<span class="newb">NEW</span> ' : ''}${esc(i.data.title || '제목 없음')}</b>
     <small>${esc(fmt(i.data.date))}${i.data.who ? ' · ' + esc(i.data.who) : ''}</small>
-    ${i.data.body ? `<div class="nbody">${linkify(i.data.body)}</div>` : ''}</div>${acts(i)}</div>`).join(''),
+    ${i.data.body ? `<div class="nbody">${linkify(i.data.body)}</div>` : ''}</div>${shareBtn(i)}${acts(i)}</div>`).join(''),
   feedback: list => list.slice().sort((a, b) => ((a.data.status === '해결') - (b.data.status === '해결')) || (+(b.data.at || 0) - +(a.data.at || 0))).map(i => { const d = i.data, st = d.status || '접수'; return `<div class="row"><div class="main">
     <b><span class="fbk ${st === '해결' ? 'ok' : st === '확인 중' ? 'mid' : ''}">${esc(st)}</span> ${esc(d.kind || '건의')} · ${esc(d.title || '')}</b>
     <small>${esc([fmt(d.date), d.who, d.device].filter(Boolean).join(' · '))}</small>${d.body ? `<div class="nbody">${linkify(d.body)}</div>` : ''}</div>${acts(i)}</div>`; }).join(''),
@@ -326,9 +432,9 @@ const RENDER = {
     const key = x => `${iso(x.data.date) || '0'} ${String(hm(x.data.time) ? pad2(hm(x.data.time)[0]) + pad2(hm(x.data.time)[1]) : '9999')} ${String(x.data.no || '').padStart(4, '0')}`;
     const grpHtml = groups.map(([k, g]) => `<div class="sd-grp"><div class="sd-k">${esc(k)} <small>${g.length}</small></div>${g.sort((a, b) => key(a).localeCompare(key(b))).map(i => `<div class="row sd${checked[i.id] ? ' done' : ''}${isMineRow(i.data) ? ' minerow' : ''}">
         <input type="checkbox" class="sdck" data-ck="${i.id}" ${checked[i.id] ? 'checked' : ''} aria-label="준비 완료">
-        <div class="main"><b>${i.data.time ? `<span class="sd-t">${esc(i.data.time)}</span> ` : ''}${esc(i.data.title || '')}</b><small>${esc([i.data.date ? fmt(i.data.date) : '', i.data.who].filter(Boolean).join(' · '))}${i.data.note ? '\n' + esc(i.data.note) : ''}</small></div>${acts(i)}</div>`).join('')}</div>`).join('');
+        <div class="main"><b>${i.data.time ? `<span class="sd-t">${esc(i.data.time)}</span> ` : ''}${esc(i.data.title || '')}</b><small>${esc([i.data.date ? fmt(i.data.date) : '', i.data.who].filter(Boolean).join(' · '))}${i.data.note ? '\n' + esc(i.data.note) : ''}</small></div>${shareBtn(i)}${acts(i)}</div>`).join('')}</div>`).join('');
     if (!list.length) return '<div class="empty">아직 내용이 없어요. 콜타임, 리허설 순서, 배역별 의상·소품·퀵체인지를 <b>+ 추가</b>로 넣어 주세요.<br><small>체크 표시는 각자 휴대폰에만 저장돼서, 공연 전 내 준비물 확인용으로 쓸 수 있어요.</small></div>';
-    return `<div class="teams"><button class="team-chip t-all" data-act="showMode" style="background:#141416;color:#f1efe9">🌙 공연 모드</button>${mine.size ? `<button class="team-chip t-all" data-act="sdMine" aria-pressed="${!!onlyMine}">${onlyMine ? '내 배역만 보는 중' : '내 배역만 보기'}</button>` : ''}<span class="blank">☑ 체크는 이 기기에만 저장돼요 (공연 전 내 준비물 확인용)</span>${Object.keys(checked).length ? '<button class="mini" data-act="sdReset">체크 모두 풀기</button>' : ''}</div>` +
+    return `<div class="teams"><button class="team-chip t-all" data-act="showMode" style="background:#141416;color:#f1efe9">🌙 공연 모드</button><button class="team-chip t-all" data-act="sdShareAll">📤 시트 통째로 공유</button>${mine.size ? `<button class="team-chip t-all" data-act="sdMine" aria-pressed="${!!onlyMine}">${onlyMine ? '내 배역만 보는 중' : '내 배역만 보기'}</button>` : ''}<span class="blank">☑ 체크는 이 기기에만 저장돼요 (공연 전 내 준비물 확인용)</span>${Object.keys(checked).length ? '<button class="mini" data-act="sdReset">체크 모두 풀기</button>' : ''}</div>` +
       (grpHtml || '<div class="empty">내 배역에 해당하는 항목이 없어요.</div>');
   },
 };
@@ -378,6 +484,18 @@ function stagingPrepare(force) {
     } catch (e) {}
   })();
   return stgReady;
+}
+// 대사 연습(같은 사이트)이 팀 공유본을 쓸 수 있게 열어둬요
+window.hubStagingShared = () => stagingPrepare().then(() => window.__STAGING_SHARED_JSON__ || null);
+// 동선·대본은 사진이 많아 큰 파일이에요(약 2.5MB). 홈을 연 뒤 한가할 때 미리 받아 두면 탭을 누를 때 바로 열려요.
+function stagingPrefetch() {
+  try {
+    const c = navigator.connection || {};
+    if (c.saveData || /(^|-)2g|3g/.test(c.effectiveType || '') || c.type === 'cellular') return;
+    if (localStorage.getItem('hub-stg-pre') === String(STAGING_V)) return;
+    const go = () => fetch('staging.html?v=' + STAGING_V).then(r => { if (r.ok) localStorage.setItem('hub-stg-pre', String(STAGING_V)); }).catch(() => {});
+    (window.requestIdleCallback || (f => setTimeout(f, 4000)))(() => setTimeout(go, 3000));
+  } catch (e) {}
 }
 const whenTxt = t => t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 function stagingInfo() {
@@ -468,12 +586,12 @@ function renderPage(sec, sub) {
   const extra = (sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '') +
     (sec === 'schedule' ? '<button class="pbtn l" data-act="calAll">📅 캘린더에 추가</button>' : '') +
     (sec === 'videos' ? '<button class="pbtn l" data-act="notionSync" title="노션 전체 수업영상과 지금 맞추기">🔄 노션과 맞추기</button>' : '') +
-    `<button class="pbtn l" data-act="trash" title="지운 항목 되돌리기">🗑 휴지통</button>`;
+    `<button class="pbtn l" data-act="trash" title="지운 항목 되돌리기">🗑 휴지통</button><button class="pbtn l" data-act="changelog" title="누가 무엇을 고쳤는지">🕘 기록</button>`;
   const priv = '';
   $('#page').innerHTML = `
     <div class="page-hd"><h1>${esc(s.label)}<small>${list.length}개</small></h1>${s.drive ? folderBtn() : ''}${extra}
       ${authed && safeUrl(C.sheetUrl) ? `<a class="pbtn l" href="${esc(C.sheetUrl)}" target="_blank" rel="noopener">📊 시트에서 편집</a>` : ''}${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
-    ${priv}${sec === 'videos' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">🔗 노션 "전체 수업영상"과 연동돼요. 여기서 올리면 노션의 같은 날짜 표에, 노션 표에 넣으면 여기에 5분 안에 올라와요. 유튜브 링크를 넣어 주세요.</p>' : ''}
+    ${priv}${sec === 'videos' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">🔗 노션 "전체 수업영상"과 연동돼요. 여기서 올리면 노션의 같은 날짜 표에, 노션 표에 넣으면 여기에 5분 안에 올라와요. 유튜브 링크를 넣어 주세요.<br>⏱ <b>＋ 구간 메모</b>로 "2:30 Lola 등장"처럼 표시해 두면, 누를 때 그 시점부터 재생돼요.</p>' : ''}${sec === 'archive' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">공연 사진·영상 앨범 링크, 커튼콜 순서, 후기, 자료를 모아 두는 곳이에요. 사진은 구글 포토·드라이브 앨범을 만들어 "링크 공유"한 주소를 넣어 주세요.</p>' : ''}
     <div class="list">${list.length || sec === 'showday' ? body(sec, list) : '<div class="empty">아직 내용이 없어요.</div>'}</div>`;
   if (sec === 'notes') { setTimeout(() => { try { localStorage.setItem('hub-notes-seen', String(Date.now())); } catch (e) {} renderTabs(); }, 1500); }
 }
@@ -532,7 +650,8 @@ function editDialog(sec, item, def) {
     : type === 'check' ? `<label class="ckl"><input type="checkbox" name="${k}" value="1" ${val(k) ? 'checked' : ''}> ${esc(l)}</label>`
     : type.startsWith('select:') ? `<label>${esc(l)}<select name="${k}">${type.slice(7).split('|').map(o => `<option ${o === val(k) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`
     : `<label>${esc(l)}<input type="${type}" name="${k}" value="${esc(type === 'date' ? iso(val(k)) : val(k))}"></label>`).join('');
-  openDialog(`<h2>${esc(s.label)} ${item ? '편집' : '추가'}</h2>${fields}${s.drive ? '<p class="blank" style="font-size:12px;margin:0">파일은 팀 공용 드라이브에 올린 뒤 “링크 복사”한 주소를 붙여넣어 주세요.</p>' : ''}${buttons('저장')}`, async fd => {
+  openDialog(`<h2>${esc(s.label)} ${item ? '편집' : '추가'}</h2>${whoField()}${fields}${s.drive ? '<p class="blank" style="font-size:12px;margin:0">파일은 팀 공용 드라이브에 올린 뒤 “링크 복사”한 주소를 붙여넣어 주세요.</p>' : ''}${buttons('저장')}`, async fd => {
+    keepWho(fd);
     const data = {}; s.fields.forEach(([k]) => { const v = (fd.get(k) || '').trim(); if (v) data[k] = v; });
     (s.hidden || []).forEach(k => { if (d[k]) data[k] = d[k]; });
     if ((sec === 'notes' || sec === 'feedback') && !item) data.at = String(Date.now());
@@ -557,8 +676,12 @@ async function notionSyncNow(quiet) {
   } catch (e) { if (!quiet) notice('노션과 맞추지 못했어요. 잠시 후 다시 해 주세요.'); }
 }
 
+// 이름이 아직 없으면 한 번만 물어봐요 (변경 기록에 "누가"로 남아요. 대사 연습의 이름과 같아요)
+const whoField = () => me().name ? '' : `<label>내 이름 <small class="blank">(처음 한 번만 · 변경 기록에 남아요)</small><input name="__who" required placeholder="예: 김형규" autocomplete="name"></label>`;
+function keepWho(fd) { const w = String(fd.get('__who') || '').trim().slice(0, 20); if (w) try { localStorage.setItem('lp-myName', JSON.stringify(w)); } catch (e) {} }
 function deleteDialog(item) {
-  openDialog(`<h2>삭제할까요?</h2><p>“${esc(item.data.title || item.data.name || item.data.label || item.data.role || '이 항목')}” 항목을 지워요. 실수로 지웠으면 <b>🗑 휴지통</b>에서 30일 안에 되돌릴 수 있어요. (드라이브의 파일은 그대로 남아요.)</p>${buttons('삭제')}`, async () => {
+  openDialog(`<h2>삭제할까요?</h2><p>“${esc(item.data.title || item.data.name || item.data.label || item.data.role || '이 항목')}” 항목을 지워요. 실수로 지웠으면 <b>🗑 휴지통</b>에서 30일 안에 되돌릴 수 있어요. (드라이브의 파일은 그대로 남아요.)</p>${whoField()}${buttons('삭제')}`, async fd => {
+    keepWho(fd);
     await api({ action: 'delete', section: item.section, id: item.id });
     await load();
   });
@@ -573,11 +696,18 @@ window.addEventListener('popstate', render);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const it = items.find(x => x.id === b.dataset.id), sec = location.hash.slice(1);
-  ({ team: () => { castTeam = b.dataset.team; try { localStorage.setItem('hub-team', castTeam); } catch (e) {} render(); }, preview: () => { const box = b.closest('.row, tr')?.querySelector('.pv'); if (box) return box.remove(); const f = document.createElement('div'); f.className = 'pv'; f.innerHTML = `<iframe src="${esc(b.dataset.src)}" allow="autoplay; fullscreen" allowfullscreen></iframe>`; (b.closest('.main, td') || b.parentNode).appendChild(f); }, add: () => editDialog(b.dataset.sec), edit: () => editDialog(it.section, it), del: () => deleteDialog(it), login: loginDialog,
+  ({ team: () => { castTeam = b.dataset.team; try { localStorage.setItem('hub-team', castTeam); } catch (e) {} render(); }, preview: () => { const box = b.closest('.row, tr')?.querySelector('.pv'); if (box) return box.remove(); const f = document.createElement('div'); f.className = 'pv'; f.innerHTML = `<iframe src="${esc(b.dataset.src)}" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`; (b.closest('.main, td') || b.parentNode).appendChild(f); if (/youtube/.test(b.dataset.src)) ytListen(f.querySelector('iframe')); }, add: () => editDialog(b.dataset.sec), edit: () => editDialog(it.section, it), del: () => deleteDialog(it), login: loginDialog,
      settings: () => editDialog('settings', one('settings'), SETTINGS),
      cal: () => calDialog(it), calAll: () => calDialog(null),
      icsOne: () => { const x = items.find(y => y.id === b.dataset.id), ev = x && evOf(x); if (ev) saveFile(ics([ev]), `킹키부츠 ${ymd(ev.dt)}.ics`, 'text/calendar'); },
      trash: trashDialog,
+     changelog: () => { e.preventDefault(); changelogDialog(); },
+     logSec: () => { logSec = b.dataset.sec; logFill(); },
+     logGo: () => dlg.close(),
+     share: () => it && shareOut(shareText(it), it.section),
+     sdShareAll: showdayShareAll,
+     seek: () => it && seekVideo(it, +b.dataset.s, b.closest('.row')),
+     markAdd: () => it && markDialog(it, b.closest('.row')),
      notionSync: () => notionSyncNow(false),
      teamProg: teamProgDialog,
      showMode: showModeOpen, showModeClose,
@@ -649,6 +779,7 @@ if (API) {
   if (!items.length) notice('불러오는 중이에요…');
   render();
   load();
+  if ('serviceWorker' in navigator) stagingPrefetch();
   // 다른 사람이 고친 내용 반영: 1분마다, 그리고 탭으로 돌아올 때
   setInterval(() => { if (!document.hidden && !dlg.open) load(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !dlg.open) load(); });

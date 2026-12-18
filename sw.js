@@ -1,7 +1,7 @@
 // 킹키부츠 허브 — 오프라인 대비
 // 인터넷이 되면 항상 서버의 최신 파일을 받고(그때 한 부 저장), 인터넷이 안 될 때만 저장해 둔 걸 보여줘요.
 // 그래서 예전 버전이 붙잡히는 일이 없어요. 음원·악보·녹음은 각 페이지가 기기 저장소에 따로 보관해요.
-const CACHE = 'kb-hub-v1';
+const CACHE = 'kb-hub-v1';   // 이름은 그대로 (저장해 둔 정리본을 다시 받지 않게)
 const LIBS = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//;   // 글꼴만 (외부 도구 파일은 브라우저에 맡겨요)
 
 self.addEventListener('install', e => {
@@ -26,11 +26,19 @@ self.addEventListener('fetch', e => {
     return;
   }
   // 동선·대본 정리본(6MB)은 저장해 둔 걸 바로 열고, 뒤에서 새 버전을 받아 다음에 쓰게 해요
-  if (/\/staging\.html$/.test(url.pathname)) {
+  // (?v= 없이 부르는 대사 연습의 대본 읽기는 아래 일반 규칙: 항상 최신, 안 되면 저장본)
+  if (/\/staging\.html$/.test(url.pathname) && url.searchParams.get('v')) {
     e.respondWith((async () => {
       const c = await caches.open(CACHE);
       const hit = await c.match(req);   // 같은 버전(?v=)이 저장돼 있으면 바로
-      const net = fetch(req.url, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(req, r.clone()); return r; });
+      const net = fetch(req.url, { cache: 'no-cache' }).then(async r => {
+        if (r.ok) {
+          await c.put(req, r.clone());
+          // 예전 버전 정리본(?v=다른 숫자)은 지워서 휴대폰 저장공간을 아껴요
+          (await c.keys()).forEach(k => { const u = new URL(k.url); if (/\/staging\.html$/.test(u.pathname) && u.searchParams.get('v') && k.url !== req.url) c.delete(k); });
+        }
+        return r;
+      });
       if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
       return net.catch(async () => (await c.match(req, { ignoreSearch: true })) || Response.error());   // 새 버전이면 받아오고, 인터넷이 없으면 예전 버전이라도
     })());

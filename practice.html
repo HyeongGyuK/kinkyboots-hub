@@ -77,6 +77,12 @@ label.ck input{width:18px;height:18px;flex:none}
 .m-me{align-self:flex-end;background:var(--me);color:#fff;border-bottom-right-radius:4px}
 .m-me .who{color:#dbe7ff}
 .m-action{align-self:center;max-width:94%;background:#fff4e6;color:#a15c00;border:1px dashed #ffc078;font-size:13.5px;font-style:italic;text-align:center}
+.stat.chg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#fff6d6;border-color:#f0d27a;color:#6b5112}
+.stat.chg.hidden{display:none}
+.chgl{padding:6px 8px;border-left:3px solid #f0c24a;background:#fffaf0;margin:3px 0;border-radius:4px}
+.chgl.mine{border-left-color:#2f6fed}
+.msg.chg{box-shadow:0 0 0 2px #f0c24a}
+.chgb{display:inline-block;font-size:10.5px;font-weight:800;background:#f0c24a;color:#3a2a00;border-radius:6px;padding:0 5px;margin-right:5px;vertical-align:1px}
 .m-scene{align-self:stretch;max-width:none;background:var(--dark);color:#fff;font-weight:700;font-size:13px;text-align:center}
 .m-sys{align-self:center;max-width:94%;background:var(--goldbg);color:#7a5c1e;border:1px solid var(--goldline);font-size:13px;text-align:center}
 .m-song{background:#f3e8ff}
@@ -203,6 +209,7 @@ body.stealth .kpis div,body.stealth .misslist li{background:#1c2128;border-color
       </div>
       <textarea id="script" style="margin-top:10px" placeholder="대본을 붙여넣거나 위 버튼으로 불러오세요.&#10;형식: 배역: 대사 (지문)&#10;장면 구분: SCENE 1 또는 #01 처럼 줄 맨 앞에"></textarea>
       <div class="stat hidden" id="scriptStat"></div>
+      <div class="stat chg hidden" id="chgBanner"></div>
     </div>
 
     <div class="card">
@@ -513,10 +520,16 @@ function htmlToText(h) {
   const d = new DOMParser().parseFromString('<div>' + String(h).replace(/<br\s*\/?>/gi, ' ') + '</div>', 'text/html');
   return d.body.textContent.replace(/\s+/g, ' ').trim();
 }
-function stagingToScript(html) {
-  const m = html.match(/__EMBEDDED_STATE__\s*=\s*JSON\.parse\(decodeURIComponent\("([^"]+)"\)\)/);
-  if (!m) throw new Error('정리본 데이터를 찾지 못했어요. 동선·대본 편집기에서 저장한 HTML 파일인지 확인해 주세요.');
-  const st = JSON.parse(decodeURIComponent(m[1]));
+// 정리본 HTML 안의 데이터: 예전 저장 방식(decodeURIComponent)과 새 방식(JSON 글자 그대로) 둘 다 읽어요
+function stagingState(html) {
+  let m = html.match(/__EMBEDDED_STATE__\s*=\s*JSON\.parse\(decodeURIComponent\("([^"]+)"\)\)/);
+  if (m) return JSON.parse(decodeURIComponent(m[1]));
+  m = html.match(/__EMBEDDED_STATE__\s*=\s*JSON\.parse\(("(?:[^"\\]|\\.)*")\)/);
+  if (m) return JSON.parse(JSON.parse(m[1]));
+  throw new Error('정리본 데이터를 찾지 못했어요. 동선·대본 편집기에서 저장한 HTML 파일인지 확인해 주세요.');
+}
+function stagingToScript(html) { return stateToScript(typeof html === 'string' ? stagingState(html) : html); }
+function stateToScript(st) {
   const out = [];
   (st.tabs || []).forEach(tab => {
     out.push('SCENE ' + htmlToText(tab.tabName || tab.title || ''));
@@ -526,7 +539,66 @@ function stagingToScript(html) {
       else if (l.type === 'box') { const t = htmlToText(l.text); if (/^🎵?\s*SONG/i.test(t)) out.push(t.replace(/^🎵\s*/, '').replace(/\s*\(대본[^)]*\)\s*$/, '')); }
     }));
   });
-  return { text: out.join('\n'), title: st.meta ? `${st.meta.title || ''} ${st.meta.version || ''}`.trim() : '' };
+  return { text: out.join('\n'), title: st.meta ? `${st.meta.title || ''} ${st.meta.version || ''}`.trim() : '', at: +st.lastSavedAt || 0 };
+}
+// 팀 공유본(☁️ 모두에게 저장)이 정리본 파일보다 최신이면 그걸로 읽어요
+async function sharedStagingState() {
+  try {
+    const host = parent !== window ? parent : opener;
+    if (host && host.hubStagingShared) { const t = await host.hubStagingShared(); if (t) return JSON.parse(t); }
+  } catch (e) {}
+  if (!CLOUD) return null;
+  try {
+    const m = (await gasJSON(CLOUD + '?action=stagingMeta')).meta;
+    if (!m) return null;
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('kb-staging', 1); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const c = await new Promise(r => { const q = db.transaction('s').objectStore('s').get('shared'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); });
+    if (c && c.savedAt === m.savedAt && c.text) return JSON.parse(c.text);
+    const j = await gasJSON(CLOUD + '?action=stagingGet');
+    if (!j.state) return null;
+    try { db.transaction('s', 'readwrite').objectStore('s').put({ savedAt: m.savedAt, text: j.state }, 'shared'); } catch (e) {}
+    return JSON.parse(j.state);
+  } catch (e) { return null; }
+}
+async function latestStaging(html) {
+  const a = stagingToScript(html), sh = await sharedStagingState();
+  if (sh && (+sh.lastSavedAt || 0) > a.at) { const b = stateToScript(sh); b.title = (b.title || '동선·대본') + ' · ☁️ 팀 공유본'; return b; }
+  return a;
+}
+
+// ───────────────────────── 대본이 바뀐 줄 표시 ─────────────────────────
+// 정리본이 새로 바뀌어 대본을 다시 불러오면, 전에 없던 줄(새로 쓰거나 고친 대사·가사·지문)을 기억해서 표시해요.
+// "확인했어요"를 누르거나 14일이 지나면 표시가 사라져요. (이 기기에만 저장)
+const lkey = (role, text) => String(role || '').replace(/\s+/g, '') + '|' + String(text || '').replace(/\s+/g, ' ').trim();
+let changed = store.get('changed', null);
+if (changed && Date.now() - (changed.at || 0) > 14 * 864e5) { changed = null; store.set('changed', null); }
+let changedSet = new Set(changed ? changed.keys : []);
+const isChanged = L => changedSet.size && changedSet.has(lkey(L.role, L.text));
+function noteChanges(oldText, newText) {
+  if (!oldText || !newText || oldText === newText) return;
+  const o = parseScript(oldText), n = parseScript(newText);
+  const had = new Set(o.lines.map(l => lkey(l.role, l.text)));
+  const fresh = n.lines.filter(l => !had.has(lkey(l.role, l.text)));
+  if (!fresh.length || fresh.length > n.lines.length * 0.6) return;   // 대본을 통째로 바꾼 경우는 표시하지 않아요
+  const keys = new Set([...(changed ? changed.keys : []), ...fresh.map(l => lkey(l.role, l.text))]);
+  const live = new Set(n.lines.map(l => lkey(l.role, l.text)));
+  changed = { at: Date.now(), keys: [...keys].filter(k => live.has(k)) };
+  store.set('changed', changed); changedSet = new Set(changed.keys);
+}
+function changedBanner() {
+  const box = el('chgBanner'); if (!box) return;
+  const ls = script.lines.filter(isChanged);
+  if (!ls.length) { box.classList.add('hidden'); return; }
+  const mine = ls.filter(isMine).length;
+  box.innerHTML = `✏️ <b>대본이 바뀌었어요</b> · ${new Date(changed.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })} · 바뀐 줄 <b>${ls.length}</b>${mine ? ` (내 대사 <b>${mine}</b>)` : ''}
+    <span style="display:inline-flex;gap:6px;margin-left:auto"><button class="mini" id="chgShow">바뀐 줄 보기</button><button class="mini" id="chgOk">확인했어요</button></span>`;
+  box.classList.remove('hidden');
+  el('chgShow').onclick = () => {
+    let sc = '';
+    const html = ls.map(L => { const h = L.scene !== sc ? `<div style="font-weight:700;margin:10px 0 4px">${esc(sc = L.scene)}</div>` : ''; return h + `<div class="chgl${isMine(L) ? ' mine' : ''}">${L.role ? `<b>${esc(L.role)}</b> ` : L.type === 'song' ? '🎵 ' : '🎬 '}${fmt(L.text)}</div>`; }).join('');
+    modal('✏️ 바뀐 줄', `<div style="max-height:60vh;overflow:auto;font-size:14px;line-height:1.6">${html}</div>`, [{ label: '닫기', style: '' }]);
+  };
+  el('chgOk').onclick = () => { changed = null; changedSet = new Set(); store.set('changed', null); changedBanner(); renderScenes(); };
 }
 
 // ───────────────────────── PDF (줄바꿈 살리기) ─────────────────────────
@@ -708,7 +780,7 @@ function onScriptChange(from) {
     st.classList.remove('hidden');
   } else st.classList.add('hidden');
   myRoles = myRoles.filter(r => r);
-  renderChips(); renderScenes(); renderVoices();
+  renderChips(); renderScenes(); renderVoices(); changedBanner();
 }
 function renderChips() {
   const box = el('roleChips');
@@ -735,8 +807,8 @@ function renderScenes() {
   script.scenes.forEach(s => {
     const ls = script.lines.filter(l => l.scene === s);
     const mine = ls.filter(isMine).length;
-    const pg = progressOf(s);
-    opts.push(`<option value="${esc(s)}">${mine ? '⭐ ' : ''}${esc(s)}${mine ? ` · 내 대사 ${mine}` : ''}${pg ? ` · 최고 ${pg.best}%` : ''}</option>`);
+    const pg = progressOf(s), chg = ls.filter(isChanged).length;
+    opts.push(`<option value="${esc(s)}">${mine ? '⭐ ' : ''}${esc(s)}${mine ? ` · 내 대사 ${mine}` : ''}${pg ? ` · 최고 ${pg.best}%` : ''}${chg ? ` · ✏️ 수정 ${chg}` : ''}</option>`);
   });
   sel.innerHTML = opts.join('');
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : 'ALL';
@@ -1063,7 +1135,9 @@ function addMsg(kind, text, role, extraHtml) {
   const chat = el('chat'), d = document.createElement('div');
   const cls = { partner: 'm-partner', me: 'm-me', action: 'm-action', scene: 'm-scene', sys: 'm-sys', song: 'm-action' }[kind];
   d.className = 'msg ' + cls;
-  d.innerHTML = (role ? `<span class="who">${esc(role)}</span>` : '') + (kind === 'action' ? '🎬 ' : kind === 'song' ? '🎵 ' : '') + fmt(text) + (extraHtml || '');
+  const chg = kind !== 'sys' && kind !== 'scene' && changedSet.size && changedSet.has(lkey(role, text));
+  if (chg) d.classList.add('chg');
+  d.innerHTML = (role ? `<span class="who">${chg ? '<span class="chgb">수정</span>' : ''}${esc(role)}</span>` : chg ? '<span class="chgb">수정</span>' : '') + (kind === 'action' ? '🎬 ' : kind === 'song' ? '🎵 ' : '') + fmt(text) + (extraHtml || '');
   chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
   if (kind !== 'sys' || /^⚠️|^💡/.test(text)) flow.log.push(`${{ partner: '[상대] ' + role + ': ', me: '[나] ' + role + ': ', action: '[지문] ', scene: '\n== ', sys: '[안내] ', song: '[노래] ' }[kind]}${text}`);
   return d;
@@ -1143,7 +1217,7 @@ async function run() {
 }
 function myTurn(L) {
   flow.turnStart = Date.now(); flow.hintLevel = 0;
-  el('turnRole').textContent = L.role;
+  el('turnRole').textContent = L.role + (isChanged(L) ? ' · ✏️ 수정된 대사' : '');
   el('turnLine').textContent = mask(L.text, el('hideMode').value);
   el('turnHint').textContent = '';
   const t = el('turn'); t.classList.add('on');
@@ -1949,7 +2023,8 @@ function openListen(lines, label, from) {
     let head = '';
     if (L.scene !== scene) { scene = L.scene; head = `<div class="msg m-scene">${esc(scene)}</div>`; }
     const k = lineKind(L), cls = { me: 'm-me', partner: 'm-partner', song: 'm-action', action: 'm-action' }[k];
-    return head + `<div class="msg ${cls}${L._clip ? ' has-clip' : ''}" data-i="${i}">${L.role ? `<span class="who">${esc(L.role)}</span>` : ''}${k === 'action' ? '🎬 ' : k === 'song' ? '🎵 ' : ''}${fmt(L.text)}</div>`;
+    const chg = isChanged(L);
+    return head + `<div class="msg ${cls}${L._clip ? ' has-clip' : ''}${chg ? ' chg' : ''}" data-i="${i}">${L.role ? `<span class="who">${chg ? '<span class="chgb">수정</span>' : ''}${esc(L.role)}</span>` : chg ? '<span class="chgb">수정</span>' : ''}${k === 'action' ? '🎬 ' : k === 'song' ? '🎵 ' : ''}${fmt(L.text)}</div>`;
   }).join('');
   show('listen'); listenUI();
 }
@@ -2323,7 +2398,8 @@ el('loadStaging').onclick = async () => {
   try {
     const r = await fetch('staging.html', { cache: 'no-cache' });
     if (!r.ok) throw new Error();
-    const s = stagingToScript(await r.text());
+    const s = await latestStaging(await r.text());
+    if (store.get('scriptSrc', '') === 'staging') noteChanges(el('script').value, s.text);
     setScript(s.text, (s.title || '동선·대본 정리본') + ' 불러옴'); store.set('scriptSrc', 'staging');
   } catch (e) {
     const c = await modal('정리본을 바로 불러오지 못했어요', '<p style="margin:0">킹키부츠 허브 안에서 열면 바로 불러와요. 지금은 정리본 HTML 파일을 직접 골라주세요.</p>', [{ label: '닫기' }, { label: '파일 고르기', style: '' }]);
@@ -2455,12 +2531,13 @@ if (location.protocol.startsWith('http')) {
   // 허브 안에서 열면 정리본을 자동으로 불러와요. 예전에 정리본에서 불러온 대본도 최신 정리본으로 바꿔요
   // (직접 고른 파일이나 직접 고친 대본은 그대로 둬요)
   const saved = el('script').value, src = store.get('scriptSrc', '');
-  fetch('staging.html', { cache: 'no-cache' }).then(r => r.ok ? r.text() : null).then(html => {
+  fetch('staging.html', { cache: 'no-cache' }).then(r => r.ok ? r.text() : null).then(async html => {
     if (!html) return;
-    const st = stagingToScript(html);
+    const st = await latestStaging(html);
     const legacy = saved && saved === st.text.split('\n').filter(l => !/^SONG/i.test(l.trim())).join('\n');
     if (!saved || src === 'staging' || legacy) {
-      if (saved !== st.text) setScript(st.text, (st.title || '동선·대본 정리본') + ' 최신으로 불러옴');
+      if (saved && src === 'staging' && saved !== st.text && el('script').value === saved) noteChanges(saved, st.text);
+      if (saved !== st.text && el('script').value === saved) setScript(st.text, (st.title || '동선·대본 정리본') + ' 최신으로 불러옴');
       store.set('scriptSrc', 'staging');
     }
   }).catch(() => {});

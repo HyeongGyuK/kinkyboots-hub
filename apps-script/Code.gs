@@ -14,12 +14,13 @@
 const TABS = {
   schedule: '일정', score: '악보·음악', videos: '연습영상',
   cast: '캐스팅', shows: '공연일정', info: '정보·링크', settings: '기본정보', private: '비공개',
-  notes: '연습노트', showday: '공연당일', feedback: '건의함'
+  notes: '연습노트', showday: '공연당일', feedback: '건의함', archive: '공연기록'
 };
 // 새로 생긴 탭: 시트에 없으면 처음 저장할 때 이 머리글로 만들어요
 const NEW_TAB_HEAD = {
   notes: ['날짜 (date)', '제목 (title)', '내용 (body)', '쓴 사람 (who)', '공지 고정 (pin)', '쓴 시각 (at)'],
   feedback: ['종류 (kind)', '제목 (title)', '자세히 (body)', '이름 (who)', '기기 (device)', '처리 (status)', '날짜 (date)', '쓴 시각 (at)'],
+  archive: ['종류 (kind)', '날짜 (date)', '제목 (title)', '링크 (url)', '내용 (body)', '올린 사람 (who)'],
   showday: ['구분 (kind)', '날짜 (date)', '시간 (time)', '내용 (title)', '배역·담당 (who)', '메모 (note)', '순서 (no)']
 };
 const TRASH_TAB = '휴지통';
@@ -45,6 +46,7 @@ function doGet(e) {
   if (p.action === 'notionSync') return out_(notionSync());
   if (p.action === 'progress') return out_(progressList_());
   if (p.action === 'stagingGet') return out_(stagingGet_());
+  if (p.action === 'changelog') return out_(logList_(Number(p.n) || 300));
   return out_(listAll_());
 }
 
@@ -60,16 +62,20 @@ function doPost(e) {
     return withLock_(function () { return voiceIndex_(req, file); }, function () { try { file.file.setTrashed(true); } catch (e) {} });
   }
   if (req.action === 'voiceDelete') return withLock_(function () { return voiceDelete_(req.key, req.who); });
-  if (req.action === 'syncSave') return withLock_(function () { return syncSave_(req); });
-  if (req.action === 'restore') return withLock_(function () { return restore_(req.trashId); });
-  if (req.action === 'stagingSave') return withLock_(function () { return stagingSave_(req); });
+  if (req.action === 'syncSave') return withLock_(function () { const r = syncSave_(req); if (r.ok) log_(req.who, '가사 싱크', 'sync', String(req.segKey || '').slice(0, 60), ''); return r; });
+  if (req.action === 'restore') return withLock_(function () { const r = restore_(req.trashId); if (r.ok) log_(req.who, '복원', r.section, r.title, r.id); return r; });
+  if (req.action === 'stagingSave') return withLock_(function () { const r = stagingSave_(req); if (r.ok) log_(req.who, '동선 공유본 저장', 'staging', req.note || '', ''); return r; });
   if (req.action === 'progressSave') return withLock_(function () { return progressSave_(req); });
   if (PRIVATE_TABS.indexOf(req.section) >= 0) return out_({ error: '비공개 탭은 시트에서만 고칠 수 있어요.' });
 
   if (!TABS[req.section]) return out_({ error: '알 수 없는 탭이에요.' });
   return withLock_(function () {
-    if (req.action === 'save') return save_(req.section, req.id, req.data || {});
-    if (req.action === 'delete') return remove_(req.section, req.id);
+    if (req.action === 'save') {
+      const r = save_(req.section, req.id, req.data || {});
+      if (r.ok && (r.created || Object.keys(r.diff || {}).length)) log_(req.who, r.created ? '추가' : '수정', req.section, titleOf_(req.data || {}), r.id, r.created ? null : r.diff);
+      return r;
+    }
+    if (req.action === 'delete') { const r = remove_(req.section, req.id); if (r.ok) log_(req.who, '삭제', req.section, r.title, req.id); return r; }
     return { error: '알 수 없는 요청이에요.' };
   });
 }
@@ -157,7 +163,14 @@ function save_(section, id, data) {
   const range = t.sh.getRange(target, 1, 1, line.length);
   range.setNumberFormat('@');  // 날짜·시간이 자동 변환되지 않게 글자로 저장
   range.setValues([line]);
-  return { ok: true, id: section + ':' + rowId };
+  // 무엇이 바뀌었는지 (변경 기록용)
+  const diff = {};
+  if (found) Object.keys(Object.assign({}, found.data, data)).forEach(function (k) {
+    if (k === 'at' || k === 'notion' || k === 'web' || k === 'src') return;
+    const a = String(found.data[k] === undefined ? '' : found.data[k]), b = String(data[k] === undefined ? '' : data[k]);
+    if (a !== b) diff[k] = [a.slice(0, 60), b.slice(0, 60)];
+  });
+  return { ok: true, id: section + ':' + rowId, created: !found, diff: diff };
 }
 
 function remove_(section, id) {
@@ -167,10 +180,44 @@ function remove_(section, id) {
   if (!found) return { error: '이미 지워졌거나 찾을 수 없어요.' };
   // 바로 지우지 않고 "휴지통" 탭에 30일 동안 보관해요 (사이트에서 되돌리기 가능)
   const d = found.data;
-  trashSheet_().appendRow([Utilities.getUuid().slice(0, 8), section, found.rowId, JSON.stringify(d), String(Date.now()),
+  appendText_(trashSheet_(), [Utilities.getUuid().slice(0, 8), section, found.rowId, JSON.stringify(d), String(Date.now()),
     String(d.title || d.name || d.label || d.role || d.date || '').slice(0, 80)]);
   t.sh.deleteRow(found.row);
-  return { ok: true };
+  return { ok: true, title: titleOf_(d) };
+}
+// 숫자(시각)가 "1.79E+12"처럼 바뀌지 않게 글자로 한 줄 추가해요
+function appendText_(sh, line) {
+  const r = sh.getRange(sh.getLastRow() + 1, 1, 1, line.length);
+  r.setNumberFormat('@'); r.setValues([line]);
+}
+function titleOf_(d) { return String(d.title || d.name || d.label || d.role || d.date || '').slice(0, 80); }
+
+// ---------- 변경 기록 ("변경기록" 탭) ----------
+// 사이트에서 추가·수정·삭제·복원할 때마다 한 줄씩 남겨요. 누가(이름) 무엇을 바꿨는지 사이트의 🕘 변경 기록에서 볼 수 있어요.
+const LOG_TAB = '변경기록';
+const LOG_HEAD = ['at', 'who', 'action', 'section', 'title', 'itemId', 'detail'];
+const LOG_MAX = 3000;
+function logSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(LOG_TAB);
+  if (!sh) { sh = ss.insertSheet(LOG_TAB); sh.getRange(1, 1, 1, LOG_HEAD.length).setValues([LOG_HEAD]); sh.setFrozenRows(1); }
+  return sh;
+}
+function log_(who, action, section, title, itemId, detail) {
+  try {
+    const sh = logSheet_();
+    let dj = detail ? JSON.stringify(detail) : '';
+    if (dj.length > 2000) dj = JSON.stringify(Object.keys(detail).reduce(function (o, k) { o[k] = ['…', '…']; return o; }, {}));
+    appendText_(sh, [String(Date.now()), String(who || '').slice(0, 30), action, section || '', String(title || '').slice(0, 80), itemId || '', dj]);
+    if (sh.getLastRow() > LOG_MAX + 300) sh.deleteRows(2, 300);   // 오래된 기록은 300줄씩 정리
+  } catch (e) {}
+}
+function logList_(n) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(LOG_TAB);
+  if (!sh || sh.getLastRow() < 2) return { log: [] };
+  const cnt = Math.min(Math.max(n, 1), 1000), last = sh.getLastRow(), from = Math.max(2, last - cnt + 1);
+  const v = sh.getRange(from, 1, last - from + 1, LOG_HEAD.length).getDisplayValues();
+  return { log: v.map(function (r) { let d = null; try { d = r[6] ? JSON.parse(r[6]) : null; } catch (e) {} return { at: Number(r[0]) || 0, who: r[1], action: r[2], section: r[3], label: TABS[r[3]] || ({ staging: '동선·대본', sync: '가사 싱크' })[r[3]] || r[3], title: r[4], id: r[5], detail: d }; }).reverse() };
 }
 
 // ---------- 휴지통 ----------
@@ -204,7 +251,7 @@ function restore_(trashId) {
   const res = save_(r.section, r.section + ':' + r.itemId, data);
   if (res.error) return res;
   t.sh.deleteRow(r.row);
-  return { ok: true, id: res.id };
+  return { ok: true, id: res.id, section: r.section, title: titleOf_(data) };
 }
 
 // ---------- 시트 자동 백업 ----------
@@ -611,7 +658,7 @@ function notionSync() {
     V.forEach(function (r) { vkeys[vkey_(r.data.url)] = 1; });
     // 노션 → 사이트
     const add = N.items.filter(function (x, i, a) { return !vkeys[x.key] && a.findIndex(function (y) { return y.key === x.key; }) === i; });
-    if (add.length) lockDo_(function () { add.forEach(function (x) { save_('videos', null, { date: x.date, title: x.title, url: x.url, src: 'notion' }); res.added++; }); });
+    if (add.length) lockDo_(function () { add.forEach(function (x) { const sr = save_('videos', null, { date: x.date, title: x.title, url: x.url, src: 'notion' }); log_('노션', '추가', 'videos', x.title, sr.id); res.added++; }); });
     // 사이트 → 노션 (사이트에서 올린 것만)
     V.filter(function (r) { return r.data.web === '1' && r.data.notion !== '1' && r.data.url && !nkeys[vkey_(r.data.url)]; }).forEach(function (r) {
       try {
