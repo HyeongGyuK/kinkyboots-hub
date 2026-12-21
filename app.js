@@ -24,7 +24,7 @@ const SETTINGS = { label:'기본 정보', fields:[['venue','연습실 이름','t
 const PRIVATE  = { label:'비공개 정보 (팀원만 보임)', fields:[['door','연습실 비밀번호','text'],['memo','기타 메모','textarea']] };
 const STAGING_V = 3;  // staging.html을 바꿔 올릴 때 숫자를 올려주세요
 const PRACTICE_V = 18;
-const MUSIC_V = 2;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
+const MUSIC_V = 3;   // music.html을 바꿔 올릴 때 숫자를 올려주세요 // practice.html을 바꿔 올릴 때 숫자를 올려주세요
 const TABS = [['home','홈'], ...Object.entries(S).filter(([k,v]) => !v.hideTab).map(([k,v]) => [k, v.label])];
 
 let items = [], authed = true, pw = '';

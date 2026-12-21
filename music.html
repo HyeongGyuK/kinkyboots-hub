@@ -230,6 +230,7 @@ const tdb = () => tdbP || (tdbP = idbOpen('kb-tracks', ['tracks']).catch(e => { 
 const tx = async (mode, fn) => { const db = await tdb(); return new Promise((res, rej) => { const t = db.transaction('tracks', mode), s = t.objectStore('tracks'); const r = fn(s); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); };
 const tget = id => tx('readonly', s => s.get(id));
 const tput = rec => tx('readwrite', s => s.put(rec));
+const tdel = id => tx('readwrite', s => s.delete(id));
 const unb64 = str => { const bin = atob(str), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 
 // ── 드라이브 파일 목록 ──
@@ -255,8 +256,16 @@ const files = {
     this.by = by;
   },
   urls: new Map(),
-  async blob(t, onProgress) {
-    try { const c = await tget(t.id); if (c && c.blob) return c.blob; } catch (e) {}
+  async blob(t, onProgress, fresh) {
+    // 휴대폰에 저장해 둔 파일: 크기가 맞고 실제로 읽히는지 확인해요 (아이폰에서 저장본이 깨져 안 열리는 경우가 있어요)
+    if (!fresh) try {
+      const c = await tget(t.id);
+      if (c && c.blob) {
+        if (c.blob.size > 0 && (!t.size || c.blob.size === +t.size)) { try { await c.blob.slice(0, 16).arrayBuffer(); return c.blob; } catch (e) {} }
+        tdel(t.id).catch(() => {});
+      }
+    } catch (e) {}
+    else tdel(t.id).catch(() => {});
     const j = await gasJSON(CLOUD + '?action=trackGet&id=' + encodeURIComponent(t.id), async r => {
       if (!(r.body && r.body.getReader)) return r.text();
       let text = ''; const rd = r.body.getReader(), dec = new TextDecoder(); let got = 0;
@@ -409,16 +418,21 @@ async function openDetail(n, force) {
   try {
     if (!window.pdfjsLib) throw new Error('PDF 도구를 불러오지 못했어요');
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
-    const blob = await files.blob(o.score, p => { if (my === DV.token) el('pages').innerHTML = `<div class="empty">악보 받는 중 ${Math.round(p * 100)}%</div>`; });
-    if (my !== DV.token) return;
-    DV.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+    const prog = p => { if (my === DV.token) el('pages').innerHTML = `<div class="empty">악보 받는 중 ${Math.round(p * 100)}%${p > 0.05 ? '' : '<br><small>처음 한 번은 2~3MB를 받아요</small>'}</div>`; };
+    const open = async fresh => { const blob = await files.blob(o.score, prog, fresh); return pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; };
+    // 저장본이 깨져 있으면 드라이브에서 새로 받아 한 번 더 열어요
+    try { DV.pdf = await open(force === 'fresh'); } catch (e1) { if (my !== DV.token) return; DV.pdf = await open(true); }
     if (my !== DV.token) return;
     DV.pages = DV.pdf.numPages; pageCount[o.score.id] = DV.pages; store.set('mPages', pageCount);
     el('pages').innerHTML = Array.from({ length: DV.pages }, (_, i) => `<div class="pg" data-pg="${i}" style="width:${Math.round(DV.zoom * 100)}%;aspect-ratio:509.5/683.2"><span class="no">${i + 1}p</span></div>`).join('');
     lazyPages();
     await loadTimings();
     el('pgNow').textContent = `1 / ${DV.pages}`;
-  } catch (e) { if (my === DV.token) el('pages').innerHTML = `<div class="empty">⚠️ 악보를 열지 못했어요: ${esc(e.message || '')}</div>`; }
+  } catch (e) {
+    if (my !== DV.token) return;
+    el('pages').innerHTML = `<div class="empty">⚠️ 악보를 열지 못했어요: ${esc(e.message || '')}<br><button class="pb" id="scoreRetry" style="margin-top:10px">🔄 다시 받기</button></div>`;
+    el('scoreRetry').onclick = () => openDetail(n, 'fresh');
+  }
 }
 let io = null;
 function lazyPages() {
