@@ -71,11 +71,16 @@ function doPost(e) {
   if (!TABS[req.section]) return out_({ error: '알 수 없는 탭이에요.' });
   return withLock_(function () {
     if (req.action === 'save') {
+      if (req.section === 'schedule' && req.data) req.data.mt = String(Date.now());   // 노션과 맞출 때 "누가 더 나중에 고쳤는지" 비교용
       const r = save_(req.section, req.id, req.data || {});
       if (r.ok && (r.created || Object.keys(r.diff || {}).length)) log_(req.who, r.created ? '추가' : '수정', req.section, titleOf_(req.data || {}), r.id, r.created ? null : r.diff);
       return r;
     }
-    if (req.action === 'delete') { const r = remove_(req.section, req.id); if (r.ok) log_(req.who, '삭제', req.section, r.title, req.id); return r; }
+    if (req.action === 'delete') {
+      const r = remove_(req.section, req.id);
+      if (r.ok) { log_(req.who, '삭제', req.section, r.title, req.id); if (req.section === 'schedule' && r.data && r.data.nid) schedDelQueue_(r.data.nid); }
+      return r;
+    }
     return { error: '알 수 없는 요청이에요.' };
   });
 }
@@ -166,7 +171,7 @@ function save_(section, id, data) {
   // 무엇이 바뀌었는지 (변경 기록용)
   const diff = {};
   if (found) Object.keys(Object.assign({}, found.data, data)).forEach(function (k) {
-    if (k === 'at' || k === 'notion' || k === 'web' || k === 'src') return;
+    if (k === 'at' || k === 'notion' || k === 'web' || k === 'src' || k === 'nid' || k === 'nsig' || k === 'mt') return;
     const a = String(found.data[k] === undefined ? '' : found.data[k]), b = String(data[k] === undefined ? '' : data[k]);
     if (a !== b) diff[k] = [a.slice(0, 60), b.slice(0, 60)];
   });
@@ -183,7 +188,7 @@ function remove_(section, id) {
   appendText_(trashSheet_(), [Utilities.getUuid().slice(0, 8), section, found.rowId, JSON.stringify(d), String(Date.now()),
     String(d.title || d.name || d.label || d.role || d.date || '').slice(0, 80)]);
   t.sh.deleteRow(found.row);
-  return { ok: true, title: titleOf_(d) };
+  return { ok: true, title: titleOf_(d), data: d };
 }
 // 숫자(시각)가 "1.79E+12"처럼 바뀌지 않게 글자로 한 줄 추가해요
 function appendText_(sh, line) {
@@ -248,6 +253,7 @@ function restore_(trashId) {
   const t = trashRows_(), r = t.rows.filter(function (x) { return x.trashId === trashId; })[0];
   if (!r) return { error: '휴지통에서 찾지 못했어요. 이미 되돌렸을 수 있어요.' };
   let data = {}; try { data = JSON.parse(r.data); } catch (e) {}
+  if (r.section === 'schedule') { delete data.nid; delete data.nsig; data.mt = String(Date.now()); }   // 되돌린 일정은 노션에 새로 올라가요
   const res = save_(r.section, r.section + ':' + r.itemId, data);
   if (res.error) return res;
   t.sh.deleteRow(r.row);
@@ -671,11 +677,184 @@ function notionSync() {
     V.filter(function (r) { return r.data.web === '1' && r.data.notion !== '1' && nkeys[vkey_(r.data.url)]; }).forEach(function (r) {
       lockDo_(function () { save_('videos', r.id, Object.assign({}, r.data, { notion: '1' })); });
     });
-    PropertiesService.getScriptProperties().setProperty('NOTION_LAST', JSON.stringify({ at: Date.now(), added: res.added, pushed: res.pushed, errors: res.errors.length }));
   } catch (e) { res.errors.push(e.message); }
-  finally { cache.remove('notionSyncRunning'); }
+  // 일정 (영상과 따로: 한쪽이 실패해도 다른 쪽은 맞춰요)
+  try { res.schedule = schedSync_(); res.errors = res.errors.concat(res.schedule.errors); delete res.schedule.errors; }
+  catch (e) { res.errors.push('일정: ' + e.message); }
+  finally {
+    PropertiesService.getScriptProperties().setProperty('NOTION_LAST', JSON.stringify({ at: Date.now(), added: res.added, pushed: res.pushed, schedule: res.schedule || null, errors: res.errors.length }));
+    cache.remove('notionSyncRunning');
+  }
   return res;
 }
+// ---------- 일정 ↔ 노션 "킹키부츠" 일정표 데이터베이스 ----------
+// 노션 속성: 일정(제목) · 날짜(시간 포함) · 장소 · 종류 · 대상   ↔   사이트: title · date+start/end · place · kind · target
+// 사이트의 참석·진행 넘버·메모는 사이트에만 있어요(노션에 안 보내요).
+// 양쪽에서 고친 칸만 반대쪽에 옮기고, 같은 칸을 양쪽이 다르게 고쳤으면 더 나중에 고친 쪽이 이겨요.
+// 노션 "종류 = 공연" 줄은 사이트의 공연일정 탭이 따로 있어서 맞추지 않아요.
+const NOTION_SCHED_DB = '05b327c55c3f4983b60b49389460cda2';
+const SF_ = ['t', 'd', 's', 'e', 'p', 'k', 'g'];
+const hm_ = x => { const m = String(x || '').match(/^(\d{1,2}):(\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; };
+const clean_ = x => String(x || '').replace(/\s+/g, ' ').trim();
+function schedDelQueue_(nid) {
+  const P = PropertiesService.getScriptProperties();
+  let q = []; try { q = JSON.parse(P.getProperty('NOTION_SCHED_DEL') || '[]'); } catch (e) {}
+  if (q.indexOf(nid) < 0) q.push(nid);
+  P.setProperty('NOTION_SCHED_DEL', JSON.stringify(q.slice(-200)));
+}
+function siteRec_(d) { return { t: clean_(d.title), d: String(d.date || '').slice(0, 10), s: hm_(d.start), e: hm_(d.end), p: clean_(d.place), k: clean_(d.kind), g: clean_(d.target) }; }
+// 노션 제목 끝의 "(14~16시)", "(13시 ~ 19시)", "(8-10)" 같은 시간을 시작·종료로 바꿔요 (날짜에 시간이 없는 줄만)
+function titleTime_(t) {
+  const m = t.match(/\s*\(\s*(\d{1,2})(?::(\d{2}))?\s*시?\s*[~\-–]\s*(\d{1,2})(?::(\d{2}))?\s*시?\s*\)\s*$/);
+  if (!m) return null;
+  const rest = t.slice(0, m.index);
+  if (/\d+\s*(?::\d{2})?\s*시?\s*[~\-–]\s*\d+\s*(?::\d{2})?\s*시/.test(rest)) return null;   // 다른 시간이 또 있으면 손대지 않아요
+  let a = +m[1], b = +m[3];
+  if (a > 24 || b > 24) return null;
+  if (a < 10) a += 12;                       // 연습은 오전 10시 전에 시작하지 않으니 "8-10"은 저녁 8~10시
+  if (b <= a && b + 12 <= 24) b += 12;
+  if (b <= a) return null;
+  return { t: clean_(rest.replace(/[\s/·,]+$/, '')), s: ('0' + a).slice(-2) + ':' + (m[2] || '00'), e: ('0' + b).slice(-2) + ':' + (m[4] || '00') };
+}
+function notionRec_(pg) {
+  const P = pg.properties || {};
+  const get = (n, ty) => { const v = P[n]; return v && v[ty]; };
+  const r = { t: clean_(ntext_(get('일정', 'title'))), d: '', s: '', e: '', p: clean_((get('장소', 'select') || {}).name), k: clean_((get('종류', 'select') || {}).name), g: clean_(ntext_(get('대상', 'rich_text'))) };
+  const dt = get('날짜', 'date');
+  if (dt && dt.start) {
+    if (/T/.test(dt.start)) {
+      const a = new Date(dt.start);
+      r.d = Utilities.formatDate(a, 'Asia/Seoul', 'yyyy-MM-dd'); r.s = Utilities.formatDate(a, 'Asia/Seoul', 'HH:mm');
+      if (dt.end && /T/.test(dt.end)) r.e = Utilities.formatDate(new Date(dt.end), 'Asia/Seoul', 'HH:mm');
+    } else {
+      r.d = dt.start.slice(0, 10);
+      const tt = titleTime_(r.t); if (tt) { r.t = tt.t; r.s = tt.s; r.e = tt.e; }
+    }
+  }
+  return r;
+}
+function notionProps_(r) {
+  const z = x => x ? x : null;
+  const date = !r.d ? null : r.s ? { start: r.d + 'T' + r.s + ':00+09:00', end: r.e && r.e > r.s ? r.d + 'T' + r.e + ':00+09:00' : null } : { start: r.d, end: null };
+  return {
+    '일정': { title: [{ type: 'text', text: { content: r.t || '(제목 없음)' } }] },
+    '날짜': { date: date },
+    '장소': { select: r.p ? { name: r.p.replace(/,/g, ' ') } : null },
+    '종류': { select: r.k ? { name: r.k.replace(/,/g, ' ') } : null },
+    '대상': { rich_text: r.g ? [{ type: 'text', text: { content: r.g } }] : [] }
+  };
+}
+// 노션에 적힌 모습이 r 과 똑같은지 (제목 속 시간을 날짜 칸으로 옮겨야 하면 다른 걸로 봐요)
+function notionSame_(pg, r) {
+  const P = pg.properties || {}, dt = (P['날짜'] || {}).date, want = notionProps_(r)['날짜'].date;
+  const iso = x => x ? (/T/.test(x) ? new Date(x).getTime() : x) : null;
+  return clean_(ntext_((P['일정'] || {}).title)) === (r.t || '(제목 없음)')
+    && iso(dt && dt.start) === iso(want && want.start) && iso(dt && dt.end) === iso(want && want.end)
+    && clean_(((P['장소'] || {}).select || {}).name) === r.p.replace(/,/g, ' ')
+    && clean_(((P['종류'] || {}).select || {}).name) === r.k.replace(/,/g, ' ')
+    && clean_(ntext_((P['대상'] || {}).rich_text)) === r.g;
+}
+function similar_(a, b) {
+  const g = x => { x = String(x || '').replace(/[\s\/·,()&~\-]+/g, '').toLowerCase(); const o = {}; for (let i = 0; i < x.length - 1; i++) o[x.substr(i, 2)] = 1; return o; };
+  const A = g(a), B = g(b), ka = Object.keys(A), kb = Object.keys(B);
+  if (!ka.length || !kb.length) return 0;
+  return ka.filter(function (k) { return B[k]; }).length * 2 / (ka.length + kb.length);
+}
+function schedSync_() {
+  const out = { pulled: 0, pushed: 0, created: 0, imported: 0, deleted: 0, archived: 0, errors: [] };
+  const P = PropertiesService.getScriptProperties();
+  // 1) 사이트에서 지운 일정 → 노션 보관(archive)
+  let q = []; try { q = JSON.parse(P.getProperty('NOTION_SCHED_DEL') || '[]'); } catch (e) {}
+  if (q.length) {
+    const left = q.filter(function (nid) { try { notion_('patch', 'pages/' + nid, { archived: true }); out.archived++; return false; } catch (e) { return !/ 404/.test(e.message); } });
+    P.setProperty('NOTION_SCHED_DEL', JSON.stringify(left));
+  }
+  // 2) 노션 일정표 전부 읽기
+  let pages = [], cursor = null;
+  do {
+    const j = notion_('post', 'databases/' + NOTION_SCHED_DB + '/query', cursor ? { page_size: 100, start_cursor: cursor } : { page_size: 100 });
+    pages = pages.concat(j.results || []); cursor = j.has_more ? j.next_cursor : null;
+  } while (cursor);
+  pages = pages.filter(function (pg) { return !pg.archived && !pg.in_trash; });
+  const byId = {}; pages.forEach(function (pg) { byId[pg.id.replace(/-/g, '')] = pg; });
+  const idOf = x => String(x || '').replace(/-/g, '');
+  const ops = [];    // 노션에 할 일: { kind: 'create'|'patch', rowId, rec, nid }
+  // 3) 사이트 쪽은 잠그고 한 번에
+  lockDo_(function () {
+    const rows = read_('schedule').rows;
+    const linked = {}; rows.forEach(function (r) { if (r.data.nid) linked[idOf(r.data.nid)] = r; });
+    // 3-a) 노션에서 지운(보관한) 일정 → 사이트에서도 휴지통으로 (한 번에 너무 많으면 사고일 수 있어 멈춰요)
+    const gone = rows.filter(function (r) { return r.data.nid && !byId[idOf(r.data.nid)]; });
+    if (gone.length > 5) out.errors.push('노션에서 사라진 일정이 ' + gone.length + '개나 돼서 사이트에서 지우지 않았어요. 노션 일정표를 확인해 주세요.');
+    else gone.forEach(function (r) { const x = remove_('schedule', r.id); if (x.ok) { log_('노션', '삭제', 'schedule', x.title, r.id); out.deleted++; } });
+    const free = rows.filter(function (r) { return !r.data.nid; });
+    // 3-b) 노션 일정 하나씩
+    pages.forEach(function (pg) {
+      const N = notionRec_(pg), nid = idOf(pg.id);
+      if (N.k === '공연') return;
+      if (!N.t && !N.d) return;                      // 빈 줄
+      let r = linked[nid], base = null;
+      if (r) { try { base = JSON.parse(r.data.nsig || 'null'); } catch (e) {} }
+      else {
+        // 아직 짝이 없으면 같은 날짜의 사이트 일정 중 제목이 가장 비슷한 것과 짝지어요
+        const same = free.filter(function (x) { return String(x.data.date || '').slice(0, 10) === N.d; });
+        const nSame = pages.filter(function (p2) { const x = notionRec_(p2); return x.d === N.d && x.k !== '공연' && !linked[idOf(p2.id)]; }).length;
+        let best = null, bs = 0;
+        same.forEach(function (x) { const sc = similar_(x.data.title, N.t); if (sc > bs) { bs = sc; best = x; } });
+        if (best && (bs >= 0.3 || (same.length === 1 && nSame === 1))) { r = best; free.splice(free.indexOf(best), 1); }
+      }
+      if (!r) {     // 노션에만 있는 일정 → 사이트에 추가
+        const sr = save_('schedule', null, { date: N.d, start: N.s, end: N.e, title: N.t, place: N.p, kind: N.k, target: N.g, nid: nid, nsig: JSON.stringify(N) });
+        log_('노션', '추가', 'schedule', N.t, sr.id); out.imported++;
+        if (!notionSame_(pg, N)) ops.push({ kind: 'patch', rowId: sr.id, rec: N, nid: nid });
+        return;
+      }
+      const S = siteRec_(r.data), M = {};
+      SF_.forEach(function (f) {
+        if (S[f] === N[f]) M[f] = S[f];
+        else if (!base) M[f] = N[f] !== '' ? N[f] : S[f];                       // 처음 짝지을 때: 노션 기준, 노션이 비었으면 사이트 값
+        else if (S[f] === base[f]) M[f] = N[f];                                  // 노션만 고침
+        else if (N[f] === base[f]) M[f] = S[f];                                  // 사이트만 고침
+        else M[f] = (Number(r.data.mt) || 0) > new Date(pg.last_edited_time).getTime() ? S[f] : N[f];   // 둘 다 고침 → 나중 것
+      });
+      const siteChanged = SF_.some(function (f) { return M[f] !== S[f]; });
+      const notionChanged = !notionSame_(pg, M);
+      const d = Object.assign({}, r.data, { date: M.d, start: M.s, end: M.e, title: M.t, place: M.p, kind: M.k, target: M.g, nid: nid });
+      // 노션에 보내야 하면 nsig 는 보낸 뒤에 바꿔요 (실패하면 다음에 다시 보내요)
+      if (!notionChanged) d.nsig = JSON.stringify(M); else if (!base) d.nsig = JSON.stringify(N);
+      if (siteChanged || d.nsig !== r.data.nsig || d.nid !== r.data.nid) {
+        const before = r.data; save_('schedule', r.id, d);
+        if (siteChanged) { const diff = {}; [['title', 't'], ['date', 'd'], ['start', 's'], ['end', 'e'], ['place', 'p'], ['kind', 'k'], ['target', 'g']].forEach(function (x) { if (S[x[1]] !== M[x[1]]) diff[x[0]] = [S[x[1]], M[x[1]]]; }); log_('노션', '수정', 'schedule', M.t, r.id, diff); out.pulled++; }
+      }
+      if (notionChanged) ops.push({ kind: 'patch', rowId: r.id, rec: M, nid: nid });
+    });
+    // 3-c) 사이트에만 있는 일정 → 노션에 새로 (이 기능 전부터 있던 옛 일정은 올리지 않고, 사이트에서 추가·수정한 것만)
+    free.forEach(function (r) {
+      const S = siteRec_(r.data);
+      if ((!S.t && !S.d) || !r.data.mt) return;
+      ops.push({ kind: 'create', rowId: r.id, rec: S });
+    });
+  });
+  // 4) 노션에 반영 (잠금 밖에서), 성공한 것만 사이트에 표시
+  const done = [];
+  ops.forEach(function (op) {
+    try {
+      if (op.kind === 'create') { const pg = notion_('post', 'pages', { parent: { database_id: NOTION_SCHED_DB }, properties: notionProps_(op.rec) }); op.nid = idOf(pg.id); out.created++; }
+      else { notion_('patch', 'pages/' + op.nid, { properties: notionProps_(op.rec) }); out.pushed++; }
+      done.push(op);
+    } catch (e) { out.errors.push('일정 "' + op.rec.t + '": ' + e.message); }
+  });
+  if (done.length) lockDo_(function () {
+    const rows = read_('schedule').rows;
+    done.forEach(function (op) {
+      const r = rows.filter(function (x) { return x.id === op.rowId; })[0];
+      if (!r) return;
+      save_('schedule', r.id, Object.assign({}, r.data, { nid: op.nid, nsig: JSON.stringify(op.rec) }));
+    });
+  });
+  return out;
+}
+
 function lockDo_(fn) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('시트가 바빠요');

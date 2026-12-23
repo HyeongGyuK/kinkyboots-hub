@@ -7,7 +7,7 @@ const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 
 // ---- 탭(섹션) 정의: 필드 = [키, 이름, 입력형식] ----
 const S = {
-  schedule: { label:'일정', sort:'date', fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버 (예: 4, 7 또는 Land of Lola)','text'],['note','메모','textarea']] },
+  schedule: { label:'일정', sort:'date', hidden:['nid','nsig','mt'], fields:[['date','날짜','date'],['start','시작','time'],['end','종료','time'],['title','내용 (예: 7회차 연습)','text'],['place','장소','text'],['kind','종류','select:|정규 연습|팀 연습|공연'],['target','대상 (예: C팀, 엔젤즈)','text'],['attend','참석 (예: 15/20)','text'],['numbers','진행 넘버 (예: 4, 7 또는 Land of Lola)','text'],['note','메모','textarea']] },
   notes:    { label:'연습노트', sort:'date', desc:true, hidden:['at'], fields:[['date','날짜','date'],['title','제목 (예: 12/20 연출 노트)','text'],['body','내용','textarea'],['who','쓴 사람','text'],['pin','📌 공지로 맨 위에 고정','check']] },
   score:    { label:'악보·음악', sort:'no', drive:true, fields:[['no','번호','text'],['title','곡 제목','text'],['drive','악보 드라이브 링크','url'],['audio','음원 드라이브 링크','url'],['note','메모','textarea']] },
   videos:   { label:'연습영상', sort:'date', desc:true, drive:true, hidden:['src','web','notion'], fields:[['date','날짜','date'],['title','제목','text'],['url','영상 링크 (드라이브·유튜브)','url'],['numbers','관련 넘버 (예: 4, 7 — 악보·음악에 연결돼요)','text'],['marks','구간 메모 (한 줄에 하나씩, 예: 2:30 Lola 등장)','textarea']] },
@@ -61,7 +61,7 @@ const upcoming = () => sorted('schedule').filter(x => { const d = pd(x.data.date
 const lp = k => { try { const v = localStorage.getItem('lp-' + k); return v === null ? null : JSON.parse(v); } catch (e) { return null; } };
 const me = () => ({ name: lp('myName') || '', team: lp('myTeam') || '', sum: lp('mySummary'), prog: lp('progress') || {} });
 const teamWord = t => /^[ABC]$/.test(t || '') ? t + '팀' : '';
-const mentionsTeam = (d, t) => { const w = teamWord(t); return !!w && Object.values(d || {}).some(v => String(v).includes(w)); };
+const mentionsTeam = (d, t) => { const w = teamWord(t); return !!w && Object.entries(d || {}).some(([k, v]) => k !== 'nsig' && k !== 'nid' && String(v).includes(w)); };
 const NUMS = { 1:'PRICE AND SON · 세상 가장 아름다운 것', 3:'TAKE WHAT YOU GOT', 4:'LAND OF LOLA', 5:"CHARLIE'S SOLILOQUY", 6:'STEP ONE', 7:'SEX IS IN THE HEEL', 8:'THE HISTORY OF WRONG GUYS', 9:"NOT MY FATHER'S SON", 10:'EVERYBODY SAY YEAH', 11:'WHAT A WOMAN WANTS', 12:'IN THIS CORNER', 13:"CHARLIE'S SOLILOQUY (REPRISE)", 14:'SOUL OF A MAN', 15:'HOLD ME IN YOUR HEART', 16:'RAISE YOU UP / JUST BE' };
 const mcode = n => 'M' + String(n).padStart(2, '0');
 const numsIn = v => [...new Set(String(v || '').split(/[^0-9]+/).map(Number).filter(n => NUMS[n]))];
@@ -409,7 +409,7 @@ const RENDER = {
   schedule: list => list.map(i => { const d = i.data, dt = pd(d.date); return `<div class="row${dt && dt < today() ? ' past' : ''}">
     <div class="cal"><small>${dt ? dt.getMonth()+1+'월' : '—'}</small><strong>${dt ? dt.getDate() : '--'}</strong><small>${dt ? DOW[dt.getDay()] : ''}</small></div>
     <div class="main"><b>${esc(d.title || '연습')} <span class="blank" style="font-weight:400">${esc(dday(d.date))}</span>${mentionsTeam(d, me().team) ? ` <span class="myteam">내 팀</span>` : ''}</b>
-    <small>${esc([time(d), d.place, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small>${schedNums(d).length ? `<div class="numrow">${numChips(schedNums(d))}</div>` : ''}</div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>${shareBtn(i)}` : ''}${acts(i)}</div>`; }).join(''),
+    <small>${esc([time(d), d.place, d.kind && d.kind !== '정규 연습' ? d.kind : '', d.target && '대상 ' + d.target, d.attend && '참석 ' + d.attend, d.numbers && '진행 ' + d.numbers].filter(Boolean).join(' · '))}${d.note ? '\n' + esc(d.note) : ''}</small>${schedNums(d).length ? `<div class="numrow">${numChips(schedNums(d))}</div>` : ''}</div>${dt && dt >= today() ? `<button class="mini" data-act="cal" data-id="${i.id}" aria-label="캘린더에 추가">📅</button>${shareBtn(i)}` : ''}${acts(i)}</div>`; }).join(''),
   score: list => list.map(i => `<div class="row"><div class="ic">${esc(i.data.no || '♪')}</div><div class="main"><b>${esc(i.data.title || '제목 없음')}</b>${i.data.note ? `<small>${esc(i.data.note)}</small>` : ''}<div>${link(i.data.drive, '악보')} ${link(i.data.audio, '음원')}</div></div>${acts(i)}</div>`).join(''),
   videos: list => list.map(i => { const mk = parseMarks(i.data.marks); return `<div class="row" data-row="${i.id}"><div class="main"><b>${esc(i.data.title || '연습 영상')}</b><small>${esc(fmt(i.data.date))}</small><div>${link(i.data.url)}${numsIn(i.data.numbers).map(n => `<a class="file" href="#score:${n}">🎵 ${mcode(n)} ${esc(NUMS[n])}</a>`).join(' ')}</div>
     <div class="marks">${mk.map(m => `<button class="mk" data-act="seek" data-id="${i.id}" data-s="${m.s}"><b>${m.t}</b> ${esc(m.label)}</button>`).join('')}${authed && safeUrl(i.data.url) ? `<button class="mk add" data-act="markAdd" data-id="${i.id}">＋ 구간 메모</button>` : ''}</div></div>${shareBtn(i)}${acts(i)}</div>`; }).join(''),
@@ -585,13 +585,13 @@ function renderPage(sec, sub) {
   const s = S[sec], list = sorted(sec);
   const extra = (sec === 'info' ? '<button class="pbtn l" data-act="settings">기본 정보 편집</button>' : '') +
     (sec === 'schedule' ? '<button class="pbtn l" data-act="calAll">📅 캘린더에 추가</button>' : '') +
-    (sec === 'videos' ? '<button class="pbtn l" data-act="notionSync" title="노션 전체 수업영상과 지금 맞추기">🔄 노션과 맞추기</button>' : '') +
+    (sec === 'videos' || sec === 'schedule' ? `<button class="pbtn l" data-act="notionSync" title="노션 ${sec === 'videos' ? '전체 수업영상' : '일정표'}과 지금 맞추기">🔄 노션과 맞추기</button>` : '') +
     `<button class="pbtn l" data-act="trash" title="지운 항목 되돌리기">🗑 휴지통</button><button class="pbtn l" data-act="changelog" title="누가 무엇을 고쳤는지">🕘 기록</button>`;
   const priv = '';
   $('#page').innerHTML = `
     <div class="page-hd"><h1>${esc(s.label)}<small>${list.length}개</small></h1>${s.drive ? folderBtn() : ''}${extra}
       ${authed && safeUrl(C.sheetUrl) ? `<a class="pbtn l" href="${esc(C.sheetUrl)}" target="_blank" rel="noopener">📊 시트에서 편집</a>` : ''}${authed ? `<button class="pbtn" data-act="add" data-sec="${sec}">+ 추가</button>` : '<button class="pbtn l" data-act="login">🔒 편집하려면 잠금 해제</button>'}</div>
-    ${priv}${sec === 'videos' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">🔗 노션 "전체 수업영상"과 연동돼요. 여기서 올리면 노션의 같은 날짜 표에, 노션 표에 넣으면 여기에 5분 안에 올라와요. 유튜브 링크를 넣어 주세요.<br>⏱ <b>＋ 구간 메모</b>로 "2:30 Lola 등장"처럼 표시해 두면, 누를 때 그 시점부터 재생돼요.</p>' : ''}${sec === 'archive' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">공연 사진·영상 앨범 링크, 커튼콜 순서, 후기, 자료를 모아 두는 곳이에요. 사진은 구글 포토·드라이브 앨범을 만들어 "링크 공유"한 주소를 넣어 주세요.</p>' : ''}
+    ${priv}${sec === 'videos' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">🔗 노션 "전체 수업영상"과 연동돼요. 여기서 올리면 노션의 같은 날짜 표에, 노션 표에 넣으면 여기에 5분 안에 올라와요. 유튜브 링크를 넣어 주세요.<br>⏱ <b>＋ 구간 메모</b>로 "2:30 Lola 등장"처럼 표시해 두면, 누를 때 그 시점부터 재생돼요.</p>' : ''}${sec === 'schedule' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">🔗 노션 「킹키부츠」 일정표와 연동돼요. 어느 쪽에서 추가·수정·삭제해도 5분 안에 반대쪽에 반영돼요(여기서 저장하면 바로). 참석·진행 넘버·메모는 사이트에만 있어요.</p>' : ''}${sec === 'archive' ? '<p class="blank" style="font-size:12.5px;margin:6px 0 0">공연 사진·영상 앨범 링크, 커튼콜 순서, 후기, 자료를 모아 두는 곳이에요. 사진은 구글 포토·드라이브 앨범을 만들어 "링크 공유"한 주소를 넣어 주세요.</p>' : ''}
     <div class="list">${list.length || sec === 'showday' ? body(sec, list) : '<div class="empty">아직 내용이 없어요.</div>'}</div>`;
   if (sec === 'notes') { setTimeout(() => { try { localStorage.setItem('hub-notes-seen', String(Date.now())); } catch (e) {} renderTabs(); }, 1500); }
 }
@@ -648,7 +648,7 @@ function editDialog(sec, item, def) {
   const fields = s.fields.map(([k, l, type]) => type === 'textarea'
     ? `<label>${esc(l)}<textarea name="${k}"${k === 'body' ? ' style="min-height:160px"' : ''}>${esc(val(k))}</textarea></label>`
     : type === 'check' ? `<label class="ckl"><input type="checkbox" name="${k}" value="1" ${val(k) ? 'checked' : ''}> ${esc(l)}</label>`
-    : type.startsWith('select:') ? `<label>${esc(l)}<select name="${k}">${type.slice(7).split('|').map(o => `<option ${o === val(k) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`
+    : type.startsWith('select:') ? `<label>${esc(l)}<select name="${k}">${[...new Set(type.slice(7).split('|').concat(val(k) ? [val(k)] : []))].map(o => `<option ${o === val(k) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`
     : `<label>${esc(l)}<input type="${type}" name="${k}" value="${esc(type === 'date' ? iso(val(k)) : val(k))}"></label>`).join('');
   openDialog(`<h2>${esc(s.label)} ${item ? '편집' : '추가'}</h2>${whoField()}${fields}${s.drive ? '<p class="blank" style="font-size:12px;margin:0">파일은 팀 공용 드라이브에 올린 뒤 “링크 복사”한 주소를 붙여넣어 주세요.</p>' : ''}${buttons('저장')}`, async fd => {
     keepWho(fd);
@@ -658,10 +658,10 @@ function editDialog(sec, item, def) {
     if (sec === 'videos' && !item) data.web = '1';   // 사이트에서 올린 영상 → 노션에도 올려요
     await api({ action: 'save', section: sec, id: item?.id, data });
     await load();
-    if (sec === 'videos') notionSyncNow(true);
+    if (sec === 'videos' || sec === 'schedule') notionSyncNow(true);
   });
 }
-// 노션 "전체 수업영상"과 맞추기 (5분마다 자동 + 영상 저장 직후)
+// 노션 "전체 수업영상"·일정표와 맞추기 (5분마다 자동 + 영상·일정 저장 직후)
 async function notionSyncNow(quiet) {
   try {
     if (!quiet) notice('🔄 노션과 맞추는 중…');
@@ -669,8 +669,9 @@ async function notionSyncNow(quiet) {
     if (r.skipped) { if (!quiet) notice('노션 연동: ' + r.skipped); }
     else {
       await load();
-      const msg = `노션 연동 ✅ 노션→사이트 ${r.added || 0}개 · 사이트→노션 ${r.pushed || 0}개${r.errors && r.errors.length ? ' · ⚠️ ' + r.errors.join(', ') : ''}`;
-      if (!quiet || r.added || r.pushed || (r.errors && r.errors.length)) notice(msg);
+      const sc = r.schedule || {}, sIn = (sc.imported || 0) + (sc.pulled || 0) + (sc.deleted || 0), sOut = (sc.created || 0) + (sc.pushed || 0) + (sc.archived || 0);
+      const msg = `노션 연동 ✅ 영상 노션→사이트 ${r.added || 0} · 사이트→노션 ${r.pushed || 0} / 일정 노션→사이트 ${sIn} · 사이트→노션 ${sOut}${r.errors && r.errors.length ? ' · ⚠️ ' + r.errors.join(', ') : ''}`;
+      if (!quiet || r.added || r.pushed || sIn || (r.errors && r.errors.length)) notice(msg);
     }
     setTimeout(() => notice(''), 6000);
   } catch (e) { if (!quiet) notice('노션과 맞추지 못했어요. 잠시 후 다시 해 주세요.'); }
@@ -684,6 +685,7 @@ function deleteDialog(item) {
     keepWho(fd);
     await api({ action: 'delete', section: item.section, id: item.id });
     await load();
+    if (item.section === 'schedule') notionSyncNow(true);
   });
 }
 
