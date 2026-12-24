@@ -693,7 +693,17 @@ function notionSync() {
 // 양쪽에서 고친 칸만 반대쪽에 옮기고, 같은 칸을 양쪽이 다르게 고쳤으면 더 나중에 고친 쪽이 이겨요.
 // 노션 "종류 = 공연" 줄은 사이트의 공연일정 탭이 따로 있어서 맞추지 않아요.
 const NOTION_SCHED_DB = '05b327c55c3f4983b60b49389460cda2';
-const SF_ = ['t', 'd', 's', 'e', 'p', 'k', 'g'];
+const SF_ = ['t', 'd', 's', 'e', 'p', 'k', 'g'];   // (x = 노션 날짜 칸의 끝 날짜: 여러 날 일정은 사이트에 없는 값이라 노션 것을 그대로 지켜요)
+let SCHED_TYPES = {};   // 노션 일정표 칸 종류 (장소가 "선택"인지 "텍스트"인지 등). 맞출 때마다 노션에서 읽어요
+const propText_ = v => !v ? '' : v.type === 'select' ? ((v.select || {}).name || '') : v.type === 'multi_select' ? (v.multi_select || []).map(function (x) { return x.name; }).join(', ') : ntext_(v[v.type]);
+function propVal_(name, val) {
+  const ty = SCHED_TYPES[name] || (name === '일정' ? 'title' : name === '대상' ? 'rich_text' : 'select');
+  if (ty === 'select') return { select: val ? { name: val.replace(/,/g, ' ') } : null };
+  if (ty === 'multi_select') return { multi_select: val ? val.split(/\s*,\s*/).filter(Boolean).map(function (x) { return { name: x }; }) : [] };
+  if (ty === 'title') return { title: [{ type: 'text', text: { content: val || '(제목 없음)' } }] };
+  return { rich_text: val ? [{ type: 'text', text: { content: val } }] : [] };
+}
+const propSame_ = (name, v, val) => { const ty = SCHED_TYPES[name] || (v && v.type); return clean_(propText_(v)) === (ty === 'select' ? String(val || '').replace(/,/g, ' ') : String(val || '')); };
 const hm_ = x => { const m = String(x || '').match(/^(\d{1,2}):(\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; };
 const clean_ = x => String(x || '').replace(/\s+/g, ' ').trim();
 function schedDelQueue_(nid) {
@@ -702,7 +712,7 @@ function schedDelQueue_(nid) {
   if (q.indexOf(nid) < 0) q.push(nid);
   P.setProperty('NOTION_SCHED_DEL', JSON.stringify(q.slice(-200)));
 }
-function siteRec_(d) { return { t: clean_(d.title), d: String(d.date || '').slice(0, 10), s: hm_(d.start), e: hm_(d.end), p: clean_(d.place), k: clean_(d.kind), g: clean_(d.target) }; }
+function siteRec_(d) { return { t: clean_(d.title), d: String(d.date || '').slice(0, 10), s: hm_(d.start), e: hm_(d.end), p: clean_(d.place), k: clean_(d.kind), g: clean_(d.target), x: '' }; }
 // 노션 제목 끝의 "(14~16시)", "(13시 ~ 19시)", "(8-10)" 같은 시간을 시작·종료로 바꿔요 (날짜에 시간이 없는 줄만)
 function titleTime_(t) {
   const m = t.match(/\s*\(\s*(\d{1,2})(?::(\d{2}))?\s*시?\s*[~\-–]\s*(\d{1,2})(?::(\d{2}))?\s*시?\s*\)\s*$/);
@@ -718,9 +728,8 @@ function titleTime_(t) {
 }
 function notionRec_(pg) {
   const P = pg.properties || {};
-  const get = (n, ty) => { const v = P[n]; return v && v[ty]; };
-  const r = { t: clean_(ntext_(get('일정', 'title'))), d: '', s: '', e: '', p: clean_((get('장소', 'select') || {}).name), k: clean_((get('종류', 'select') || {}).name), g: clean_(ntext_(get('대상', 'rich_text'))) };
-  const dt = get('날짜', 'date');
+  const r = { t: clean_(propText_(P['일정'])), d: '', s: '', e: '', p: clean_(propText_(P['장소'])), k: clean_(propText_(P['종류'])), g: clean_(propText_(P['대상'])), x: '' };
+  const dt = P['날짜'] && P['날짜'].date;
   if (dt && dt.start) {
     if (/T/.test(dt.start)) {
       const a = new Date(dt.start);
@@ -728,31 +737,27 @@ function notionRec_(pg) {
       if (dt.end && /T/.test(dt.end)) r.e = Utilities.formatDate(new Date(dt.end), 'Asia/Seoul', 'HH:mm');
     } else {
       r.d = dt.start.slice(0, 10);
-      const tt = titleTime_(r.t); if (tt) { r.t = tt.t; r.s = tt.s; r.e = tt.e; }
+      if (dt.end && !/T/.test(dt.end) && dt.end.slice(0, 10) > r.d) r.x = dt.end.slice(0, 10);   // 여러 날 일정
+      else { const tt = titleTime_(r.t); if (tt) { r.t = tt.t; r.s = tt.s; r.e = tt.e; } }
     }
   }
   return r;
 }
 function notionProps_(r) {
   const z = x => x ? x : null;
-  const date = !r.d ? null : r.s ? { start: r.d + 'T' + r.s + ':00+09:00', end: r.e && r.e > r.s ? r.d + 'T' + r.e + ':00+09:00' : null } : { start: r.d, end: null };
-  return {
-    '일정': { title: [{ type: 'text', text: { content: r.t || '(제목 없음)' } }] },
-    '날짜': { date: date },
-    '장소': { select: r.p ? { name: r.p.replace(/,/g, ' ') } : null },
-    '종류': { select: r.k ? { name: r.k.replace(/,/g, ' ') } : null },
-    '대상': { rich_text: r.g ? [{ type: 'text', text: { content: r.g } }] : [] }
-  };
+  const date = !r.d ? null : r.s ? { start: r.d + 'T' + r.s + ':00+09:00', end: r.e && r.e > r.s ? r.d + 'T' + r.e + ':00+09:00' : null } : { start: r.d, end: r.x && r.x > r.d ? r.x : null };
+  const out = { '일정': propVal_('일정', r.t), '날짜': { date: date } };
+  // 노션 일정표에 있는 칸만 보내요 (칸이 없으면 노션이 거절해요)
+  [['장소', r.p], ['종류', r.k], ['대상', r.g]].forEach(function (x) { if (!Object.keys(SCHED_TYPES).length || SCHED_TYPES[x[0]]) out[x[0]] = propVal_(x[0], x[1]); });
+  return out;
 }
 // 노션에 적힌 모습이 r 과 똑같은지 (제목 속 시간을 날짜 칸으로 옮겨야 하면 다른 걸로 봐요)
 function notionSame_(pg, r) {
   const P = pg.properties || {}, dt = (P['날짜'] || {}).date, want = notionProps_(r)['날짜'].date;
   const iso = x => x ? (/T/.test(x) ? new Date(x).getTime() : x) : null;
-  return clean_(ntext_((P['일정'] || {}).title)) === (r.t || '(제목 없음)')
+  return clean_(propText_(P['일정'])) === (r.t || '(제목 없음)')
     && iso(dt && dt.start) === iso(want && want.start) && iso(dt && dt.end) === iso(want && want.end)
-    && clean_(((P['장소'] || {}).select || {}).name) === r.p.replace(/,/g, ' ')
-    && clean_(((P['종류'] || {}).select || {}).name) === r.k.replace(/,/g, ' ')
-    && clean_(ntext_((P['대상'] || {}).rich_text)) === r.g;
+    && ['장소', '종류', '대상'].every(function (n, i) { return !P[n] && !SCHED_TYPES[n] ? true : propSame_(n, P[n], [r.p, r.k, r.g][i]); });
 }
 function similar_(a, b) {
   const g = x => { x = String(x || '').replace(/[\s\/·,()&~\-]+/g, '').toLowerCase(); const o = {}; for (let i = 0; i < x.length - 1; i++) o[x.substr(i, 2)] = 1; return o; };
@@ -769,7 +774,8 @@ function schedSync_() {
     const left = q.filter(function (nid) { try { notion_('patch', 'pages/' + nid, { archived: true }); out.archived++; return false; } catch (e) { return !/ 404/.test(e.message); } });
     P.setProperty('NOTION_SCHED_DEL', JSON.stringify(left));
   }
-  // 2) 노션 일정표 전부 읽기
+  // 2) 노션 일정표 칸 종류 + 전부 읽기
+  try { const db = notion_('get', 'databases/' + NOTION_SCHED_DB); SCHED_TYPES = {}; Object.keys(db.properties || {}).forEach(function (k) { SCHED_TYPES[k] = db.properties[k].type; }); } catch (e) { SCHED_TYPES = {}; }
   let pages = [], cursor = null;
   do {
     const j = notion_('post', 'databases/' + NOTION_SCHED_DB + '/query', cursor ? { page_size: 100, start_cursor: cursor } : { page_size: 100 });
@@ -791,14 +797,14 @@ function schedSync_() {
     // 3-b) 노션 일정 하나씩
     pages.forEach(function (pg) {
       const N = notionRec_(pg), nid = idOf(pg.id);
-      if (N.k === '공연') return;
+      if (N.k === '공연' || /^공연$/.test(N.t)) return;     // 공연은 사이트의 공연일정 탭에 따로 있어요
       if (!N.t && !N.d) return;                      // 빈 줄
       let r = linked[nid], base = null;
       if (r) { try { base = JSON.parse(r.data.nsig || 'null'); } catch (e) {} }
       else {
         // 아직 짝이 없으면 같은 날짜의 사이트 일정 중 제목이 가장 비슷한 것과 짝지어요
         const same = free.filter(function (x) { return String(x.data.date || '').slice(0, 10) === N.d; });
-        const nSame = pages.filter(function (p2) { const x = notionRec_(p2); return x.d === N.d && x.k !== '공연' && !linked[idOf(p2.id)]; }).length;
+        const nSame = pages.filter(function (p2) { const x = notionRec_(p2); return x.d === N.d && x.k !== '공연' && !/^공연$/.test(x.t) && !linked[idOf(p2.id)]; }).length;
         let best = null, bs = 0;
         same.forEach(function (x) { const sc = similar_(x.data.title, N.t); if (sc > bs) { bs = sc; best = x; } });
         if (best && (bs >= 0.3 || (same.length === 1 && nSame === 1))) { r = best; free.splice(free.indexOf(best), 1); }
@@ -817,6 +823,7 @@ function schedSync_() {
         else if (N[f] === base[f]) M[f] = S[f];                                  // 사이트만 고침
         else M[f] = (Number(r.data.mt) || 0) > new Date(pg.last_edited_time).getTime() ? S[f] : N[f];   // 둘 다 고침 → 나중 것
       });
+      M.x = N.x;   // 여러 날 일정의 끝 날짜는 노션 것 그대로
       const siteChanged = SF_.some(function (f) { return M[f] !== S[f]; });
       const notionChanged = !notionSame_(pg, M);
       const d = Object.assign({}, r.data, { date: M.d, start: M.s, end: M.e, title: M.t, place: M.p, kind: M.k, target: M.g, nid: nid });
